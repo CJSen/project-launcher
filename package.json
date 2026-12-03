@@ -103,7 +103,7 @@
     }
   ],
   "dependencies": {
-    "@raycast/api": "^1.104.8",
+    "@raycast/api": "^2.15.1",
     "@raycast/utils": "^1.17.0"
   },
   "devDependencies": {
@@ -119,6 +119,7 @@
     "dev": "ray develop",
     "lint": "ray lint",
     "fix-lint": "ray lint --fix",
+    "publish": "npx @raycast/api@latest publish",
     "typecheck": "tsc --noEmit"
   }
 }

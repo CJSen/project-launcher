@@ -1,5 +1,12 @@
 # Project Launcher Changelog
 
+## [Initial store release] - {PR_MERGE_DATE}
+
+- One search bar for recent projects from VS Code, Cursor, Windsurf, VSCodium and Winc
+- Index extra folders from preferences, with results ranked by frecency
+- Open a project in the default editor, an alternate editor, a terminal or the file manager
+- Bundled source icons, and per-platform shortcuts and defaults on macOS and Windows
+
 ## [Command renamed] - 2026-12-04
 
 - The command is now `project-launcher` end to end: `name` in the manifest, the
