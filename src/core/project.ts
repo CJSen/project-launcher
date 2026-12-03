@@ -38,6 +38,12 @@ export interface Project {
   pinnedAt?: number;
   /** Set for SSH / WSL / container workspaces, which have no local directory. */
   remote?: RemoteTarget;
+  /**
+   * Set when the local path no longer exists on disk. Such projects stay in the
+   * list, greyed out, so a deleted folder in editor history is explained instead
+   * of silently disappearing. Remote projects are never marked.
+   */
+  missing?: boolean;
 }
 
 export interface ProjectInput {

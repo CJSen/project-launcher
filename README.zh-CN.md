@@ -84,7 +84,7 @@ _Remove from &lt;editor&gt;_ 在本表中没有固定条目：它会为每个能
 
 ```
 src/
-├── search-projects.tsx      # 命令入口：列表、分组、动作面板
+├── project-launcher.tsx     # 命令入口：列表、分组、动作面板
 ├── core/
 │   ├── project.ts           # 统一的 Project 模型、路径标识
 │   ├── discovery.ts         # 并行运行所有启用的来源

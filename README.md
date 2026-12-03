@@ -84,7 +84,7 @@ _Remove from &lt;editor&gt;_ has no fixed entry in this table: it is generated o
 
 ```
 src/
-├── search-projects.tsx      # the command: list, sections, action panel
+├── project-launcher.tsx     # the command: list, sections, action panel
 ├── core/
 │   ├── project.ts           # unified Project model, path identity
 │   ├── discovery.ts         # runs every enabled source in parallel

@@ -1,5 +1,15 @@
 # Project Launcher Changelog
 
+## [Command renamed] - 2026-12-04
+
+- The command is now `project-launcher` end to end: `name` in the manifest, the
+  entry file `src/project-launcher.tsx` and the root component `ProjectLauncher`.
+  The registered title already read "Project Launcher", so the internal
+  identifier finally matches it
+- Hotkeys, aliases and frequency history bound to the old `search-projects` id
+  are not carried over; rebind them once in Raycast
+- Directory scanning badges use a bundled folder icon instead of a coloured tag
+
 ## [Windows support] - 2026-12-04
 
 - Shortcuts are declared per platform (`cmd` → `ctrl`, `opt` → `alt`); they were

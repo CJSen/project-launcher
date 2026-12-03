@@ -19,7 +19,7 @@ import { discoverProjects } from "./core/discovery";
 import type { Project } from "./core/project";
 import { applyUsage, rankProjects } from "./core/ranking";
 import { setProjectPinned, type UsageStore } from "./core/usage";
-import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS, sourceById } from "./sources";
+import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS, SOURCES, sourceById } from "./sources";
 import type { RemoveOutcome, SourceDefinition } from "./sources/types";
 import { enabledSources, hasEnabledSource, scanDirectories, type ExtensionPreferences } from "./lib/preferences";
 import { Shortcut } from "./lib/shortcuts";
@@ -28,7 +28,7 @@ const EMPTY_USAGE: UsageStore = { records: {} };
 
 const IS_WINDOWS = process.platform === "win32";
 
-export default function SearchProjects() {
+export default function ProjectLauncher() {
   const preferences = getPreferenceValues<ExtensionPreferences>();
 
   const { data, isLoading, revalidate, error } = usePromise(async () => {
@@ -58,6 +58,14 @@ export default function SearchProjects() {
   const pinnedProjects = projects.filter((project) => project.pinnedAt !== undefined);
   const recentProjects = projects.filter((project) => project.pinnedAt === undefined);
   const sourcesEnabled = hasEnabledSource(preferences);
+  const directories = scanDirectories(preferences);
+
+  // First run: nothing is switched on yet, so list every setting instead of an
+  // empty screen. Raycast's own setup screen only covers required preferences,
+  // which is why this page exists.
+  if (!sourcesEnabled && directories.length === 0) {
+    return <SetupGuide preferences={preferences} />;
+  }
 
   return (
     <List
@@ -66,7 +74,7 @@ export default function SearchProjects() {
       throttle
       onSearchTextChange={setQuery}
       searchBarPlaceholder="Search projects by name or path"
-      navigationTitle="Search Projects"
+      navigationTitle="Project Launcher"
     >
       {pinnedProjects.length > 0 && (
         <List.Section title="Pinned">
@@ -106,6 +114,89 @@ export default function SearchProjects() {
       />
     </List>
   );
+}
+
+/**
+ * First-run page. Raycast's built-in setup screen only lists required
+ * preferences, so every option — sources, directories, applications — is shown
+ * here with its current value. Raycast exposes no API to write preferences from
+ * a command, so each row opens the extension settings.
+ */
+function SetupGuide({ preferences }: { preferences: ExtensionPreferences }) {
+  const enabled = new Set(enabledSources(preferences));
+  const directories = scanDirectories(preferences);
+
+  const openSettings = (title: string) => (
+    <ActionPanel>
+      <Action title={title} icon={Icon.Gear} onAction={openExtensionPreferences} />
+    </ActionPanel>
+  );
+
+  return (
+    <List
+      filtering={false}
+      navigationTitle="Set Up Project Launcher"
+      searchBarPlaceholder="Every option lives in the extension settings — press ↵ on a row"
+    >
+      <List.Section title="Sources" subtitle="Turn on at least one, or add a directory below">
+        {SOURCES.map((source) => {
+          const isOn = enabled.has(source.id);
+          return (
+            <List.Item
+              key={source.id}
+              title={SOURCE_LABELS[source.id]}
+              subtitle={isOn ? subtitleForEnabledSource(source.id) : "Off"}
+              icon={SOURCE_ICONS[source.id] ?? Icon.Folder}
+              accessories={[{ tag: { value: isOn ? "On" : "Off", color: isOn ? Color.Green : Color.SecondaryText } }]}
+              actions={openSettings(`Configure ${SOURCE_LABELS[source.id]}`)}
+            />
+          );
+        })}
+      </List.Section>
+
+      <List.Section title="Directories">
+        <List.Item
+          title="Directories to Scan"
+          subtitle={directories.length > 0 ? directories.join(", ") : "Not set"}
+          icon={Icon.Folder}
+          accessories={[
+            {
+              tag: {
+                value: directories.length > 0 ? `${directories.length}` : "Off",
+                color: directories.length > 0 ? Color.Green : Color.SecondaryText,
+              },
+            },
+          ]}
+          actions={openSettings("Configure Directories")}
+        />
+      </List.Section>
+
+      <List.Section title="Applications">
+        <List.Item
+          title="Default Editor"
+          subtitle={preferences.defaultEditor?.name ?? "Not set"}
+          icon={Icon.AppWindow}
+          actions={openSettings("Choose Default Editor")}
+        />
+        <List.Item
+          title="Alternate Editor"
+          subtitle={preferences.alternateEditor?.name ?? "Not set"}
+          icon={Icon.AppWindow}
+          actions={openSettings("Choose Alternate Editor")}
+        />
+        <List.Item
+          title="Terminal"
+          subtitle={preferences.terminalApp?.name ?? "Not set"}
+          icon={Icon.Terminal}
+          actions={openSettings("Choose Terminal")}
+        />
+      </List.Section>
+    </List>
+  );
+}
+
+function subtitleForEnabledSource(id: (typeof SOURCES)[number]["id"]): string {
+  return id === "filesystem" ? "Indexing the configured directories" : "Reading recent projects";
 }
 
 interface ProjectItemProps {
@@ -179,12 +270,27 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
   };
 
   // The editor's own app icon; a coloured tag when the app is not installed.
-  const accessories: List.Item.Accessory[] = project.sources.map((source) => {
-    const tooltip = `Found in ${SOURCE_LABELS[source]}`;
-    const icon = SOURCE_ICONS[source];
+  const accessories: List.Item.Accessory[] = [];
 
-    return icon ? { icon, tooltip } : { tag: { value: SOURCE_LABELS[source], color: SOURCE_COLORS[source] }, tooltip };
-  });
+  // A folder deleted outside the editor stays in its history: badge the row so
+  // the grey icon is explained instead of looking like a rendering bug.
+  if (project.missing) {
+    accessories.push({
+      tag: { value: "Missing", color: Color.Red },
+      tooltip: "The folder no longer exists on disk",
+    });
+  }
+
+  accessories.push(
+    ...project.sources.map((source) => {
+      const tooltip = `Found in ${SOURCE_LABELS[source]}`;
+      const icon = SOURCE_ICONS[source];
+
+      return icon
+        ? { icon, tooltip }
+        : { tag: { value: SOURCE_LABELS[source], color: SOURCE_COLORS[source] }, tooltip };
+    }),
+  );
 
   if (project.remote) {
     accessories.push({ tag: { value: "Remote", color: Color.Purple }, tooltip: "Opened over SSH, WSL or a container" });
@@ -307,6 +413,13 @@ function appName(application: Application | undefined, fallback: string): string
 function projectIcon(project: Project) {
   if (project.remote) {
     return Icon.Globe;
+  }
+
+  // A file icon would resolve the path and fail with ENOENT once the folder is
+  // gone, so missing projects get a dimmed stock icon instead.
+  if (project.missing) {
+    const source = project.kind === "workspace" ? Icon.Code : project.kind === "file" ? Icon.Document : Icon.Folder;
+    return { source, tintColor: Color.SecondaryText };
   }
 
   return project.kind === "workspace" ? Icon.Code : { fileIcon: project.path };

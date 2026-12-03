@@ -1,3 +1,4 @@
+import { existsSync } from "fs";
 import type { Project } from "./project";
 import { mergeProjects, type SourceResult } from "./deduplication";
 import { loadUsage, type UsageStore } from "./usage";
@@ -44,9 +45,27 @@ export async function discoverProjects(options: DiscoveryOptions): Promise<Disco
     }),
   );
 
+  const merged = mergeProjects(settled);
+
   return {
-    projects: mergeProjects(settled),
+    projects: merged.map(markMissing),
     usage: await loadUsage(),
     warnings,
   };
+}
+
+/**
+ * Editors keep their recent list after the folder is deleted, so history alone
+ * is not proof that a project still exists. Such entries are flagged rather
+ * than dropped: the row stays visible, greyed out with a "Missing" badge, and
+ * opening it reports the problem. Hiding them would silently rewrite the user's
+ * mental model of what the editor remembers. Remote workspaces are never
+ * checked — their existence cannot be verified locally.
+ */
+function markMissing(project: Project): Project {
+  if (project.remote !== undefined || existsSync(project.path)) {
+    return project;
+  }
+
+  return { ...project, missing: true };
 }

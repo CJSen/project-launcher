@@ -16,9 +16,8 @@
   ],
   "commands": [
     {
-      "name": "search-projects",
-      "title": "Search Projects",
-      "subtitle": "Project Launcher",
+      "name": "project-launcher",
+      "title": "Project Launcher",
       "description": "Search recent editor projects and indexed folders, then open them in your editor, terminal or file manager.",
       "mode": "view"
     }
@@ -37,7 +36,7 @@
       "type": "checkbox",
       "label": "VS Code Recent Projects",
       "required": false,
-      "default": true,
+      "default": false,
       "description": "Read the recently opened projects of Visual Studio Code."
     },
     {
@@ -53,7 +52,7 @@
       "type": "checkbox",
       "label": "Winc Recent Projects",
       "required": false,
-      "default": true,
+      "default": false,
       "description": "Read the recently opened folders of Winc."
     },
     {
@@ -77,7 +76,7 @@
       "name": "defaultEditor",
       "type": "appPicker",
       "title": "Default Editor — ⌘E / Ctrl+E",
-      "required": true,
+      "required": false,
       "default": {
         "macOS": "/Applications/Visual Studio Code.app",
         "Windows": "Visual Studio Code"
@@ -95,7 +94,7 @@
       "name": "terminalApp",
       "type": "appPicker",
       "title": "Terminal — ⌘T / Ctrl+T",
-      "required": true,
+      "required": false,
       "default": {
         "macOS": "/System/Applications/Utilities/Terminal.app",
         "Windows": "Windows Terminal"
