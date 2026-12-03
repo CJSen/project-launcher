@@ -1,3 +1,4 @@
+import { existsSync } from "fs";
 import { homedir } from "os";
 import path from "path";
 
@@ -26,4 +27,24 @@ export function globalStorageDirectory(storageFolder: string): string {
 /** Rewrites a `vscode-remote://` URI into the URL scheme the editor registers. */
 export function remoteUriForScheme(remoteUri: string, scheme: string): string {
   return remoteUri.replace(/^vscode-remote:\/\//, `${scheme}://vscode-remote/`);
+}
+
+/**
+ * State databases a build may keep outside `globalStorage`.
+ *
+ * Recent builds can share state between installations through a directory in
+ * the home folder (`product.json` → `sharedDataFolderName`), and then the
+ * recent list lives there instead of `globalStorage/state.vscdb`. The name is
+ * derived from the build folder so no configuration is needed; VS Code is the
+ * only build whose directory is not simply `<name>-shared`.
+ */
+export function sharedStateDatabases(storageFolder: string): string[] {
+  const names = new Set([`.${storageFolder.toLowerCase()}-shared`]);
+  if (storageFolder === "Code") {
+    names.add(".vscode-shared");
+  }
+
+  return [...names]
+    .map((name) => path.join(homedir(), name, "sharedStorage", "state.vscdb"))
+    .filter((databasePath) => existsSync(databasePath));
 }

@@ -4,5 +4,12 @@ export function parseScanDirectories(value: string | undefined): string[] {
     return [];
   }
 
-  return [...new Set(value.split(",").map((directory) => directory.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(",")
+        .map((directory) => directory.trim())
+        .filter(Boolean),
+    ),
+  ];
 }

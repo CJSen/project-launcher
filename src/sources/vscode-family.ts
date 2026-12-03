@@ -1,9 +1,10 @@
 import type { Color } from "@raycast/api";
+import type { Project } from "../core/project";
 import { createProject } from "../core/project";
-import { globalStorageDirectory } from "../lib/editor-paths";
-import { readRecentEntries } from "../lib/recent-entries";
+import { globalStorageDirectory, sharedStateDatabases } from "../lib/editor-paths";
+import { readRecentEntries, removeRecentEntry } from "../lib/recent-entries";
 import type { SourceId } from "./index";
-import type { SourceDefinition } from "./types";
+import type { RemoveOutcome, SourceDefinition } from "./types";
 
 export interface VscodeFamilyOptions<Id extends string> {
   id: Id;
@@ -24,9 +25,7 @@ export interface VscodeFamilyOptions<Id extends string> {
  * declare its identity. Editors with a different storage format (Zed's SQLite
  * database, JetBrains' XML, …) write their own `SourceDefinition` instead.
  */
-export function vscodeFamilySource<const Id extends string>(
-  options: VscodeFamilyOptions<Id>,
-): SourceDefinition<Id> {
+export function vscodeFamilySource<const Id extends string>(options: VscodeFamilyOptions<Id>): SourceDefinition<Id> {
   return {
     id: options.id,
     label: options.label,
@@ -35,7 +34,10 @@ export function vscodeFamilySource<const Id extends string>(
     preferenceKey: options.preferenceKey,
     app: { name: options.label, bundleId: options.bundleId, urlScheme: options.urlScheme },
     async load() {
-      const entries = await readRecentEntries(globalStorageDirectory(options.storageFolder));
+      const entries = await readRecentEntries(
+        globalStorageDirectory(options.storageFolder),
+        sharedStateDatabases(options.storageFolder),
+      );
 
       return {
         projects: entries.map((entry) =>
@@ -49,6 +51,13 @@ export function vscodeFamilySource<const Id extends string>(
           }),
         ),
       };
+    },
+    remove(project: Project): Promise<RemoveOutcome> {
+      return removeRecentEntry(
+        globalStorageDirectory(options.storageFolder),
+        project.id,
+        sharedStateDatabases(options.storageFolder),
+      );
     },
   };
 }

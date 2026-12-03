@@ -3,7 +3,9 @@ import {
   ActionPanel,
   Color,
   Icon,
+  Keyboard,
   List,
+  Toast,
   getPreferenceValues,
   openExtensionPreferences,
   showToast,
@@ -18,13 +20,9 @@ import { discoverProjects } from "./core/discovery";
 import type { Project } from "./core/project";
 import { applyUsage, rankProjects } from "./core/ranking";
 import { setProjectPinned, type UsageStore } from "./core/usage";
-import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS } from "./sources";
-import {
-  enabledSources,
-  hasEnabledSource,
-  scanDirectories,
-  type ExtensionPreferences,
-} from "./lib/preferences";
+import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS, sourceById } from "./sources";
+import type { RemoveOutcome, SourceDefinition } from "./sources/types";
+import { enabledSources, hasEnabledSource, scanDirectories, type ExtensionPreferences } from "./lib/preferences";
 
 const EMPTY_USAGE: UsageStore = { records: {} };
 
@@ -74,7 +72,7 @@ export default function SearchProjects() {
             <ProjectItem
               key={project.id}
               project={project}
-                preferences={preferences}
+              preferences={preferences}
               onUsageChange={setUsage}
               onRefresh={revalidate}
             />
@@ -121,6 +119,12 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
   const terminal = preferences.terminalApp;
   const isPinned = project.pinnedAt !== undefined;
 
+  // Only sources that can write their history offer a removal; scan results
+  // and backup-derived entries have nothing to delete.
+  const removableSources = project.sources
+    .map((source) => sourceById(source))
+    .filter((source): source is SourceDefinition => source !== undefined && source.remove !== undefined);
+
   const run = async (action: () => Promise<UsageStore | undefined>) => {
     const next = await action();
     if (next) {
@@ -132,6 +136,44 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
     const next = await setProjectPinned(project.id, !isPinned);
     onUsageChange(next);
     await showToast({ title: isPinned ? "Unpinned project" : "Pinned project" });
+  };
+
+  const removeFromSource = async (source: SourceDefinition) => {
+    let outcome: RemoveOutcome | undefined;
+    try {
+      outcome = await source.remove?.(project);
+    } catch (error) {
+      // A locked database or a read-only file: report it instead of crashing.
+      await showToast({
+        style: Toast.Style.Failure,
+        title: `Failed to remove from ${source.label}`,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+
+    if (outcome === "removed") {
+      // The row survives while another source still knows the project: say so
+      // instead of letting the user think the removal failed.
+      const others = project.sources.filter((id) => id !== source.id).map((id) => SOURCE_LABELS[id]);
+      await showToast({
+        style: Toast.Style.Success,
+        title: `Removed from ${source.label}`,
+        message:
+          others.length > 0 ? `Still listed by ${others.join(", ")}.` : "Restart the editor to sync its own list.",
+      });
+      onRefresh();
+      return;
+    }
+
+    await showToast({
+      style: Toast.Style.Failure,
+      title: outcome === "unsupported" ? `Cannot remove from ${source.label}` : `Not listed in ${source.label}`,
+      message:
+        outcome === "unsupported"
+          ? "This entry comes from the editor's backup state, not its recent list."
+          : "The editor no longer lists this project.",
+    });
   };
 
   // The editor's own app icon; a coloured tag when the app is not installed.
@@ -248,6 +290,21 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
             />
             <Action title="Configure Sources" icon={Icon.Gear} onAction={openExtensionPreferences} />
           </ActionPanel.Section>
+
+          {removableSources.length > 0 && (
+            <ActionPanel.Section title="Remove from Recent Projects">
+              {removableSources.map((source) => (
+                <Action
+                  key={source.id}
+                  title={`Remove from ${source.label}`}
+                  icon={Icon.Trash}
+                  style={Action.Style.Destructive}
+                  shortcut={removableSources.length === 1 ? Keyboard.Shortcut.Common.Remove : undefined}
+                  onAction={() => removeFromSource(source)}
+                />
+              ))}
+            </ActionPanel.Section>
+          )}
         </ActionPanel>
       }
     />

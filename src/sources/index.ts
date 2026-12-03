@@ -27,13 +27,15 @@ export type SourceId = (typeof SOURCES)[number]["id"];
 /** Order used when a project comes from more than one source. */
 export const SOURCE_ORDER: SourceId[] = SOURCES.map((source) => source.id);
 
-export const SOURCE_LABELS = Object.fromEntries(
-  SOURCES.map((source) => [source.id, source.label] as const),
-) as Record<SourceId, string>;
+export const SOURCE_LABELS = Object.fromEntries(SOURCES.map((source) => [source.id, source.label] as const)) as Record<
+  SourceId,
+  string
+>;
 
-export const SOURCE_COLORS = Object.fromEntries(
-  SOURCES.map((source) => [source.id, source.color] as const),
-) as Record<SourceId, Color>;
+export const SOURCE_COLORS = Object.fromEntries(SOURCES.map((source) => [source.id, source.color] as const)) as Record<
+  SourceId,
+  Color
+>;
 
 /** Bundled badge icons, for the sources that ship one. */
 export const SOURCE_ICONS: Partial<Record<SourceId, string>> = Object.fromEntries(

@@ -4,7 +4,8 @@ import { readFile } from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { promisify } from "util";
-import type { ProjectKind, RemoteTarget } from "../core/project";
+import { projectId, remoteProjectId, type ProjectKind, type RemoteTarget } from "../core/project";
+import type { RemoveOutcome } from "../sources/types";
 
 const execFileAsync = promisify(execFile);
 
@@ -17,6 +18,16 @@ export interface RecentEntry {
   rank: number;
   /** Set when the entry is a remote workspace (SSH, WSL, container). */
   remote?: RemoteTarget;
+  /** URI exactly as the editor stored it, needed to locate the entry on removal. */
+  storedUri: string;
+}
+
+/** Where the history comes from: only database entries can be written back. */
+export type RecentOrigin = "database" | "storage";
+
+export interface RecentHistory {
+  entries: RecentEntry[];
+  origin: RecentOrigin;
 }
 
 /**
@@ -49,31 +60,122 @@ interface DatabaseRow {
   value: string;
 }
 
+type RecentStorageKey = (typeof RECENT_STORAGE_KEYS)[number];
+
+/** The recent list as persisted, together with the key holding it. */
+interface DatabaseHistory {
+  entries: StoredEntry[];
+  storageKey: RecentStorageKey;
+}
+
+type SqliteStatement = {
+  all: () => unknown[];
+  run: (key: string, value: string) => unknown;
+};
+
+type SqliteDatabase = {
+  prepare: (sql: string) => SqliteStatement;
+  exec: (sql: string) => void;
+  close: () => void;
+};
+
+type SqliteConstructor = new (file: string, options?: { readOnly?: boolean }) => SqliteDatabase;
+
 /**
  * Reads the recent projects of an editor.
  *
  * The list lives in one of two places depending on the editor version:
- * 1. the state database (`globalStorage/state.vscdb`, table `ItemTable`), or
+ * 1. a state database (`state.vscdb`, table `ItemTable`), either in
+ *    `globalStorage` or in the build's shared data directory, or
  * 2. `globalStorage/storage.json`, where the list is implied by the order of
  *    `profileAssociations.workspaces` (most recently opened last) and by the
  *    windows that are currently open (`backupWorkspaces`).
+ *
+ * `sharedDatabases` lists the shared locations to try before the local one.
  */
-export async function readRecentEntries(storageDir: string): Promise<RecentEntry[]> {
-  if (!existsSync(storageDir)) {
-    return [];
-  }
-
-  const fromDatabase = await readFromStateDatabase(path.join(storageDir, "state.vscdb"));
-  if (fromDatabase.length > 0) {
-    return toRecentEntries(fromDatabase);
-  }
-
-  return toRecentEntries(await readFromStorageJson(path.join(storageDir, "storage.json")));
+export async function readRecentEntries(storageDir: string, sharedDatabases: string[] = []): Promise<RecentEntry[]> {
+  return (await readRecentHistory(storageDir, sharedDatabases)).entries;
 }
 
-async function readFromStateDatabase(databasePath: string): Promise<StoredEntry[]> {
+/** Same as `readRecentEntries`, also reporting whether the list can be written. */
+export async function readRecentHistory(storageDir: string, sharedDatabases: string[] = []): Promise<RecentHistory> {
+  const found = await findDatabaseHistory(storageDir, sharedDatabases);
+  if (found) {
+    return { entries: toRecentEntries(found.history.entries), origin: "database" };
+  }
+
+  if (!existsSync(storageDir)) {
+    return { entries: [], origin: "storage" };
+  }
+
+  const derived = await readFromStorageJson(path.join(storageDir, "storage.json"));
+  return { entries: toRecentEntries(derived), origin: "storage" };
+}
+
+/**
+ * Deletes a project from the editor's recent list.
+ *
+ * The database row is read again instead of trusting a cached entry, so the
+ * write replaces the list that is on disk right now. Entries derived from
+ * `storage.json` cannot be removed: the editor rebuilds them from its own
+ * profile and window state.
+ */
+export async function removeRecentEntry(
+  storageDir: string,
+  targetId: string,
+  sharedDatabases: string[] = [],
+): Promise<RemoveOutcome> {
+  const found = await findDatabaseHistory(storageDir, sharedDatabases);
+  if (!found) {
+    return "unsupported";
+  }
+
+  const target = toRecentEntries(found.history.entries).find((entry) => recentEntryId(entry) === targetId);
+  if (!target) {
+    return "not-found";
+  }
+
+  const remaining = found.history.entries.filter((entry) => storedEntryUri(entry) !== target.storedUri);
+  if (remaining.length === found.history.entries.length) {
+    return "not-found";
+  }
+
+  await writeStoredEntries(found.databasePath, found.history.storageKey, remaining);
+  return "removed";
+}
+
+/** Identity of a stored entry, matching `Project.id` for the same project. */
+export function recentEntryId(entry: RecentEntry): string {
+  return entry.remote ? remoteProjectId(entry.remote.uri) : projectId(entry.path);
+}
+
+interface FoundHistory {
+  databasePath: string;
+  history: DatabaseHistory;
+}
+
+/**
+ * Locates the database holding the recent list. Shared data is checked first:
+ * when a build migrated to it, the copy in `globalStorage` is stale.
+ */
+async function findDatabaseHistory(storageDir: string, sharedDatabases: string[]): Promise<FoundHistory | undefined> {
+  for (const databasePath of [...sharedDatabases, path.join(storageDir, "state.vscdb")]) {
+    if (!existsSync(databasePath)) {
+      continue;
+    }
+
+    const history = await readFromStateDatabase(databasePath);
+    if (history) {
+      return { databasePath, history };
+    }
+  }
+
+  return undefined;
+}
+
+async function readFromStateDatabase(databasePath: string): Promise<DatabaseHistory | undefined> {
   if (!existsSync(databasePath)) {
-    return [];
+    return undefined;
   }
 
   const placeholders = RECENT_STORAGE_KEYS.map((key) => `'${key}'`).join(", ");
@@ -88,33 +190,37 @@ async function readFromStateDatabase(databasePath: string): Promise<StoredEntry[
 
     const entries = parseEntryArray(row.value);
     if (entries.length > 0) {
-      return entries;
+      return { entries, storageKey };
     }
   }
 
-  return [];
+  return undefined;
+}
+
+async function loadSqlite(): Promise<SqliteConstructor | undefined> {
+  try {
+    const module = (await import("node:sqlite")) as unknown as { DatabaseSync: SqliteConstructor };
+    return module.DatabaseSync;
+  } catch {
+    // Runtimes without `node:sqlite` fall back to the CLI in the callers.
+    return undefined;
+  }
 }
 
 async function queryDatabase(databasePath: string, query: string): Promise<DatabaseRow[]> {
-  try {
-    const { DatabaseSync } = (await import("node:sqlite")) as unknown as {
-      DatabaseSync: new (
-        file: string,
-        options?: { readOnly?: boolean },
-      ) => {
-        prepare: (sql: string) => { all: () => unknown[] };
-        close: () => void;
-      };
-    };
+  const DatabaseSync = await loadSqlite();
 
-    const database = new DatabaseSync(databasePath, { readOnly: true });
+  if (DatabaseSync) {
     try {
-      return database.prepare(query).all() as DatabaseRow[];
-    } finally {
-      database.close();
+      const database = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        return database.prepare(query).all() as DatabaseRow[];
+      } finally {
+        database.close();
+      }
+    } catch {
+      // The database is locked: the CLI below gets another try.
     }
-  } catch {
-    // `node:sqlite` is unavailable or the database is locked: fall back to the CLI.
   }
 
   try {
@@ -123,6 +229,56 @@ async function queryDatabase(databasePath: string, query: string): Promise<Datab
     return Array.isArray(parsed) ? (parsed as DatabaseRow[]) : [];
   } catch {
     return [];
+  }
+}
+
+/**
+ * Writes the list back, keeping every other field of the stored value intact:
+ * the row belongs to the editor, so only `entries` is replaced.
+ */
+async function writeStoredEntries(
+  databasePath: string,
+  storageKey: RecentStorageKey,
+  entries: StoredEntry[],
+): Promise<void> {
+  const payload = await readStoredPayload(databasePath, storageKey);
+  const value = JSON.stringify({ ...payload, entries });
+
+  const DatabaseSync = await loadSqlite();
+  if (!DatabaseSync) {
+    const escaped = value.replace(/'/g, "''");
+    await execFileAsync("sqlite3", [
+      databasePath,
+      `INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('${storageKey}', '${escaped}');`,
+    ]);
+    return;
+  }
+
+  const database = new DatabaseSync(databasePath);
+  try {
+    database.exec("BEGIN");
+    database.prepare("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)").run(storageKey, value);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  } finally {
+    database.close();
+  }
+}
+
+async function readStoredPayload(databasePath: string, storageKey: RecentStorageKey): Promise<Record<string, unknown>> {
+  const rows = await queryDatabase(databasePath, `SELECT key, value FROM ItemTable WHERE key = '${storageKey}'`);
+  const raw = rows[0]?.value;
+  if (!raw) {
+    return {};
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
@@ -195,7 +351,7 @@ function toRecentEntries(entries: StoredEntry[]): RecentEntry[] {
   return recent;
 }
 
-type ResolvedEntry = Pick<RecentEntry, "path" | "kind" | "remote">;
+type ResolvedEntry = Pick<RecentEntry, "path" | "kind" | "remote" | "storedUri">;
 
 function resolveEntry(entry: StoredEntry): ResolvedEntry | undefined {
   const workspacePath = entry.workspace?.configPath;
@@ -214,11 +370,16 @@ function resolveEntry(entry: StoredEntry): ResolvedEntry | undefined {
 
   if (uri.startsWith("vscode-remote://")) {
     const remote = toRemoteTarget(uri);
-    return remote ? { path: remote.path, kind, remote } : undefined;
+    return remote ? { path: remote.path, kind, remote, storedUri: uri } : undefined;
   }
 
   const localPath = toLocalPath(uri);
-  return localPath ? { path: localPath, kind } : undefined;
+  return localPath ? { path: localPath, kind, storedUri: uri } : undefined;
+}
+
+/** URI of a stored entry, as it appears in the database. */
+function storedEntryUri(entry: StoredEntry): string | undefined {
+  return entry.workspace?.configPath ?? entry.folderUri ?? entry.fileUri;
 }
 
 /**

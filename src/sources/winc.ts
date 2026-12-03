@@ -1,9 +1,9 @@
 import { Color } from "@raycast/api";
-import { readFile } from "fs/promises";
+import { readFile, rename, writeFile } from "fs/promises";
 import { homedir } from "os";
 import path from "path";
-import { createProject } from "../core/project";
-import type { SourceDefinition } from "./types";
+import { createProject, projectId, type Project } from "../core/project";
+import type { RemoveOutcome, SourceDefinition } from "./types";
 
 /** Guards against pathological histories; plenty for a launcher. */
 const MAX_ENTRIES = 200;
@@ -31,6 +31,9 @@ export const wincSource: SourceDefinition<"winc"> = {
         }),
       ),
     };
+  },
+  remove(project: Project): Promise<RemoveOutcome> {
+    return removeRecentProject(project.id);
   },
 };
 
@@ -89,6 +92,42 @@ async function readRecentProjects(): Promise<string[]> {
   }
 
   return projects;
+}
+
+/**
+ * Removes a project from `recent`.
+ *
+ * The whole file is read and written back, because `state.json` holds the rest
+ * of the editor's state too: only the `recent` array is replaced. The write
+ * goes through a temporary file, so a failure cannot leave Winc with a half
+ * written state.
+ */
+async function removeRecentProject(targetId: string): Promise<RemoveOutcome> {
+  const statePath = path.join(stateDirectory(), "state.json");
+
+  let state: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(await readFile(statePath, "utf8"));
+    if (!isRecord(parsed)) {
+      return "not-found";
+    }
+
+    state = parsed;
+  } catch {
+    return "not-found";
+  }
+
+  const recent: unknown[] = Array.isArray(state.recent) ? state.recent : [];
+  const remaining = recent.filter((entry) => typeof entry !== "string" || projectId(path.resolve(entry)) !== targetId);
+  if (remaining.length === recent.length) {
+    return "not-found";
+  }
+
+  const temporaryPath = `${statePath}.tmp`;
+  await writeFile(temporaryPath, JSON.stringify({ ...state, recent: remaining }, null, 2), "utf8");
+  await rename(temporaryPath, statePath);
+
+  return "removed";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

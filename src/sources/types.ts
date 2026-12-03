@@ -13,6 +13,15 @@ export interface SourceLoadResult {
   warnings?: string[];
 }
 
+/** Result of a removal attempt, so the UI can pick the right message. */
+export type RemoveOutcome =
+  /** The entry was deleted from the source's own history. */
+  | "removed"
+  /** The source no longer lists the project: nothing to delete. */
+  | "not-found"
+  /** The entry cannot be written back (derived or read-only storage). */
+  | "unsupported";
+
 /**
  * A self-contained data source: identity, presentation and loader in one place.
  *
@@ -39,4 +48,11 @@ export interface SourceDefinition<Id extends string = string> {
   /** Editor identity, used to reopen remote workspaces in the right build. */
   app?: { name: string; bundleId?: string; urlScheme: string };
   load(context: SourceContext): Promise<SourceLoadResult>;
+  /**
+   * Deletes the project from the source's own history.
+   *
+   * Omit it when the storage cannot be written — scan results, for instance —
+   * and the remove action is simply not offered for that source.
+   */
+  remove?(project: Project): Promise<RemoveOutcome>;
 }
