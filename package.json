@@ -76,25 +76,31 @@
     {
       "name": "defaultEditor",
       "type": "appPicker",
-      "title": "Default Editor — ⌘E",
+      "title": "Default Editor — ⌘E / Ctrl+E",
       "required": true,
-      "default": "/Applications/Visual Studio Code.app",
+      "default": {
+        "macOS": "/Applications/Visual Studio Code.app",
+        "Windows": "Visual Studio Code"
+      },
       "description": "The primary action, used when you hit Enter on a project."
     },
     {
       "name": "alternateEditor",
       "type": "appPicker",
-      "title": "Alternate Editor — ⌘⇧E",
+      "title": "Alternate Editor — ⌘⇧E / Ctrl+Shift+E",
       "required": false,
       "description": "The alternate action. Leave empty to hide it."
     },
     {
       "name": "terminalApp",
       "type": "appPicker",
-      "title": "Terminal — ⌘T",
+      "title": "Terminal — ⌘T / Ctrl+T",
       "required": true,
-      "default": "/System/Applications/Utilities/Terminal.app",
-      "description": "Opens a terminal in the project directory."
+      "default": {
+        "macOS": "/System/Applications/Utilities/Terminal.app",
+        "Windows": "Windows Terminal"
+      },
+      "description": "Opens a terminal in the project directory. On Windows pick Windows Terminal, PowerShell or Command Prompt."
     }
   ],
   "dependencies": {

@@ -9,5 +9,6 @@ export const vscodiumSource = vscodeFamilySource({
   preferenceKey: "sourceVSCodium",
   storageFolder: "VSCodium",
   bundleId: "com.vscodium",
+  aliases: ["VSCodium", "VSCodium.exe"],
   urlScheme: "vscodium",
 });

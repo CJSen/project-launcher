@@ -1,6 +1,7 @@
-import { closeMainWindow, open, showToast, Toast, type Application } from "@raycast/api";
+import { closeMainWindow, showToast, Toast, type Application } from "@raycast/api";
 import { projectDirectory, type Project } from "../core/project";
 import { recordProjectOpen, type UsageStore } from "../core/usage";
+import { launchTerminal } from "../lib/terminal";
 import { ensureProjectExists } from "./open-editor";
 
 /**
@@ -23,7 +24,7 @@ export async function openProjectInTerminal(project: Project, terminal?: Applica
   }
 
   try {
-    await open(projectDirectory(project), terminal);
+    await launchTerminal(projectDirectory(project), terminal);
   } catch (error) {
     await showToast({
       style: Toast.Style.Failure,

@@ -5,6 +5,7 @@ import { projectDirectory } from "../core/project";
 import { recordProjectOpen, type UsageStore } from "../core/usage";
 import { sourceById, sourceForApplication } from "../sources";
 import { remoteUriForScheme } from "../lib/editor-paths";
+import { launchTerminal } from "../lib/terminal";
 
 /**
  * Opens a project in the configured editor and records the opening so the
@@ -19,7 +20,9 @@ export async function openProjectInEditor(project: Project, editor?: Application
     return undefined;
   }
 
-  const opened = project.remote ? await openPath(remoteTarget(project, editor)) : await openPath(project.path, editor);
+  const opened = project.remote
+    ? await openPath(remoteTarget(project, editor), remoteApplication(editor))
+    : await openPath(project.path, editor);
 
   if (!opened) {
     return undefined;
@@ -41,9 +44,9 @@ export async function openProjectInEditorAndTerminal(
     return undefined;
   }
 
-  const openedInTerminal = project.remote ? false : await openPath(projectDirectory(project), terminal);
+  const openedInTerminal = project.remote ? false : await openPathInTerminal(projectDirectory(project), terminal);
   const openedInEditor = project.remote
-    ? await openPath(remoteTarget(project, editor))
+    ? await openPath(remoteTarget(project, editor), remoteApplication(editor))
     : await openPath(project.path, editor);
 
   if (!openedInTerminal && !openedInEditor) {
@@ -85,6 +88,29 @@ function remoteTarget(project: Project, editor?: Application): string {
     FALLBACK_URL_SCHEME;
 
   return remoteUriForScheme(project.remote?.uri ?? "", scheme);
+}
+
+/**
+ * macOS hands a URL to the chosen application directly. On Windows the URL has
+ * to go through the registered protocol handler, so the application is left out
+ * rather than passed along as an argument.
+ */
+function remoteApplication(editor?: Application): Application | undefined {
+  return process.platform === "win32" ? undefined : editor;
+}
+
+async function openPathInTerminal(directory: string, terminal?: Application): Promise<boolean> {
+  try {
+    await launchTerminal(directory, terminal);
+    return true;
+  } catch (error) {
+    await showToast({
+      style: Toast.Style.Failure,
+      title: "Could not open terminal",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
 }
 
 async function openPath(projectTarget: string, application?: Application): Promise<boolean> {

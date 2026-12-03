@@ -99,16 +99,32 @@ export async function readRecentEntries(storageDir: string, sharedDatabases: str
 
 /** Same as `readRecentEntries`, also reporting whether the list can be written. */
 export async function readRecentHistory(storageDir: string, sharedDatabases: string[] = []): Promise<RecentHistory> {
-  const found = await findDatabaseHistory(storageDir, sharedDatabases);
-  if (found) {
-    return { entries: toRecentEntries(found.history.entries), origin: "database" };
+  let databaseError: unknown;
+
+  try {
+    const found = await findDatabaseHistory(storageDir, sharedDatabases);
+    if (found) {
+      return { entries: toRecentEntries(found.history.entries), origin: "database" };
+    }
+  } catch (error) {
+    // The database exists but cannot be read: `storage.json` may still hold the
+    // list, so keep going and only report the failure when nothing is left.
+    databaseError = error;
   }
 
   if (!existsSync(storageDir)) {
+    if (databaseError) {
+      throw databaseError;
+    }
+
     return { entries: [], origin: "storage" };
   }
 
   const derived = await readFromStorageJson(path.join(storageDir, "storage.json"));
+  if (derived.length === 0 && databaseError) {
+    throw databaseError;
+  }
+
   return { entries: toRecentEntries(derived), origin: "storage" };
 }
 
@@ -159,15 +175,26 @@ interface FoundHistory {
  * when a build migrated to it, the copy in `globalStorage` is stale.
  */
 async function findDatabaseHistory(storageDir: string, sharedDatabases: string[]): Promise<FoundHistory | undefined> {
+  let readError: unknown;
+
   for (const databasePath of [...sharedDatabases, path.join(storageDir, "state.vscdb")]) {
     if (!existsSync(databasePath)) {
       continue;
     }
 
-    const history = await readFromStateDatabase(databasePath);
-    if (history) {
-      return { databasePath, history };
+    try {
+      const history = await readFromStateDatabase(databasePath);
+      if (history) {
+        return { databasePath, history };
+      }
+    } catch (error) {
+      // Keep looking: another location may still be readable.
+      readError ??= error;
     }
+  }
+
+  if (readError) {
+    throw readError;
   }
 
   return undefined;
@@ -207,8 +234,16 @@ async function loadSqlite(): Promise<SqliteConstructor | undefined> {
   }
 }
 
+/**
+ * The `sqlite3` CLI only ships with macOS. Windows reads through `node:sqlite`,
+ * which Raycast ships; when it is unavailable there is nothing to fall back to,
+ * so the failure is reported instead of looking like an empty history.
+ */
+const SQLITE_CLI_SUPPORTED = process.platform !== "win32";
+
 async function queryDatabase(databasePath: string, query: string): Promise<DatabaseRow[]> {
   const DatabaseSync = await loadSqlite();
+  let moduleError: unknown;
 
   if (DatabaseSync) {
     try {
@@ -218,17 +253,24 @@ async function queryDatabase(databasePath: string, query: string): Promise<Datab
       } finally {
         database.close();
       }
-    } catch {
-      // The database is locked: the CLI below gets another try.
+    } catch (error) {
+      // The database is locked or unreadable: the CLI below gets another try.
+      moduleError = error;
     }
+  }
+
+  if (!SQLITE_CLI_SUPPORTED) {
+    throw new Error(
+      `Cannot read the editor's state database: ${errorMessage(moduleError ?? "node:sqlite is unavailable")}`,
+    );
   }
 
   try {
     const { stdout } = await execFileAsync("sqlite3", ["-json", databasePath, query]);
     const parsed: unknown = JSON.parse(stdout.trim() || "[]");
     return Array.isArray(parsed) ? (parsed as DatabaseRow[]) : [];
-  } catch {
-    return [];
+  } catch (error) {
+    throw new Error(`Cannot read the editor's state database: ${errorMessage(error)}`);
   }
 }
 
@@ -246,6 +288,12 @@ async function writeStoredEntries(
 
   const DatabaseSync = await loadSqlite();
   if (!DatabaseSync) {
+    if (!SQLITE_CLI_SUPPORTED) {
+      throw new Error(
+        "Writing the editor's state database requires node:sqlite, which this Raycast build does not provide.",
+      );
+    }
+
     const escaped = value.replace(/'/g, "''");
     await execFileAsync("sqlite3", [
       databasePath,
@@ -422,4 +470,8 @@ function isStoredEntry(value: unknown): value is StoredEntry {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

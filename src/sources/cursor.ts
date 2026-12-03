@@ -9,5 +9,6 @@ export const cursorSource = vscodeFamilySource({
   preferenceKey: "sourceCursor",
   storageFolder: "Cursor",
   bundleId: "com.todesktop.230313mzl4w4u92",
+  aliases: ["Cursor", "Cursor.exe"],
   urlScheme: "cursor",
 });

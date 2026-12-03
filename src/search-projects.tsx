@@ -3,7 +3,6 @@ import {
   ActionPanel,
   Color,
   Icon,
-  Keyboard,
   List,
   Toast,
   getPreferenceValues,
@@ -23,8 +22,11 @@ import { setProjectPinned, type UsageStore } from "./core/usage";
 import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS, sourceById } from "./sources";
 import type { RemoveOutcome, SourceDefinition } from "./sources/types";
 import { enabledSources, hasEnabledSource, scanDirectories, type ExtensionPreferences } from "./lib/preferences";
+import { Shortcut } from "./lib/shortcuts";
 
 const EMPTY_USAGE: UsageStore = { records: {} };
+
+const IS_WINDOWS = process.platform === "win32";
 
 export default function SearchProjects() {
   const preferences = getPreferenceValues<ExtensionPreferences>();
@@ -217,14 +219,14 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
             <Action
               title={`Open in ${appName(editor, "Editor")}`}
               icon={editor ? { fileIcon: editor.path } : Icon.AppWindow}
-              shortcut={{ modifiers: ["cmd"], key: "e" }}
+              shortcut={Shortcut.OpenInEditor}
               onAction={() => run(() => openProjectInEditor(project, editor))}
             />
             {alternateEditor && (
               <Action
                 title={`Open in ${alternateEditor.name}`}
                 icon={{ fileIcon: alternateEditor.path }}
-                shortcut={{ modifiers: ["cmd", "shift"], key: "e" }}
+                shortcut={Shortcut.OpenInAlternateEditor}
                 onAction={() => run(() => openProjectInEditor(project, alternateEditor))}
               />
             )}
@@ -232,7 +234,7 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
               <Action
                 title={`Open in ${appName(terminal, "Terminal")}`}
                 icon={terminal ? { fileIcon: terminal.path } : Icon.Terminal}
-                shortcut={{ modifiers: ["cmd"], key: "t" }}
+                shortcut={Shortcut.OpenInTerminal}
                 onAction={() => run(() => openProjectInTerminal(project, terminal))}
               />
             )}
@@ -240,7 +242,7 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
               <Action
                 title={`Open in ${appName(editor, "Editor")} and ${appName(terminal, "Terminal")}`}
                 icon={Icon.AppWindowSidebarLeft}
-                shortcut={{ modifiers: ["cmd", "shift"], key: "o" }}
+                shortcut={Shortcut.OpenInEditorAndTerminal}
                 onAction={() => run(() => openProjectInEditorAndTerminal(project, editor, terminal))}
               />
             )}
@@ -249,45 +251,32 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
           <ActionPanel.Section>
             {!project.remote && (
               <Action
-                title="Show in Finder"
-                icon={Icon.Finder}
-                shortcut={{ modifiers: ["cmd"], key: "f" }}
+                title={`Show in ${IS_WINDOWS ? "File Explorer" : "Finder"}`}
+                icon={IS_WINDOWS ? Icon.Folder : Icon.Finder}
+                shortcut={Shortcut.RevealInFileManager}
                 onAction={() => revealProjectInFinder(project)}
               />
             )}
-            {!project.remote && <Action.OpenWith path={project.path} shortcut={{ modifiers: ["cmd"], key: "o" }} />}
-            <Action.CopyToClipboard
-              title="Copy Path"
-              content={project.path}
-              shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
-            />
+            {!project.remote && <Action.OpenWith path={project.path} shortcut={Shortcut.OpenWith} />}
+            <Action.CopyToClipboard title="Copy Path" content={project.path} shortcut={Shortcut.CopyPath} />
             {project.remote && (
               <Action.CopyToClipboard
                 title="Copy Remote URI"
                 content={project.remote.uri}
-                shortcut={{ modifiers: ["cmd", "shift"], key: "u" }}
+                shortcut={Shortcut.CopyRemoteUri}
               />
             )}
-            <Action.CopyToClipboard
-              title="Copy Name"
-              content={project.name}
-              shortcut={{ modifiers: ["cmd", "shift"], key: "." }}
-            />
+            <Action.CopyToClipboard title="Copy Name" content={project.name} shortcut={Shortcut.CopyName} />
           </ActionPanel.Section>
 
           <ActionPanel.Section>
             <Action
               title={isPinned ? "Unpin Project" : "Pin Project"}
               icon={isPinned ? Icon.PinDisabled : Icon.Pin}
-              shortcut={{ modifiers: ["cmd", "shift"], key: "p" }}
+              shortcut={Shortcut.Pin}
               onAction={togglePin}
             />
-            <Action
-              title="Refresh"
-              icon={Icon.ArrowClockwise}
-              shortcut={{ modifiers: ["cmd"], key: "r" }}
-              onAction={onRefresh}
-            />
+            <Action title="Refresh" icon={Icon.ArrowClockwise} shortcut={Shortcut.Refresh} onAction={onRefresh} />
             <Action title="Configure Sources" icon={Icon.Gear} onAction={openExtensionPreferences} />
           </ActionPanel.Section>
 
@@ -299,7 +288,7 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
                   title={`Remove from ${source.label}`}
                   icon={Icon.Trash}
                   style={Action.Style.Destructive}
-                  shortcut={removableSources.length === 1 ? Keyboard.Shortcut.Common.Remove : undefined}
+                  shortcut={removableSources.length === 1 ? Shortcut.Remove : undefined}
                   onAction={() => removeFromSource(source)}
                 />
               ))}

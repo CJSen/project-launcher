@@ -9,5 +9,6 @@ export const vscodeSource = vscodeFamilySource({
   preferenceKey: "sourceVSCode",
   storageFolder: "Code",
   bundleId: "com.microsoft.VSCode",
+  aliases: ["Visual Studio Code", "Code.exe"],
   urlScheme: "vscode",
 });

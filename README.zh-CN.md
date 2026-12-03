@@ -13,7 +13,7 @@
 - **Frecency 排序。** 最近打开和经常打开的权重都计入，与 Quick Open Project 的排序方式一致。
 - **按名称和路径模糊搜索。** `winc` 能找到 `~/dev/winc-vscode-project`；`dev/winc` 也能找到，得分略低。
 - **置顶项目** 始终在最上方，单独分组。
-- **编辑器、备用编辑器、终端、Finder** —— 另有 _Open With_、复制路径、复制名称。
+- **编辑器、备用编辑器、终端、Finder / 资源管理器** —— 另有 _Open With_、复制路径、复制名称。
 - **已删除的项目会被告知**，不会静默失败：打开一个已不存在的目录会弹出 toast，而不是毫无反应。
 - **可删除历史。** 项目可以从某个编辑器的最近列表里真正删掉：条目是从该编辑器自己的存储中删除，而不是在这里隐藏。扫描出来的目录没有这个动作，因为它们本来就没有被记录过。
 
@@ -28,7 +28,9 @@
 | Winc     | `~/Library/Application Support/winc/state.json`（`recent` 数组） |
 | Scan     | 你所配置目录的直接子项：文件夹**和**文件                         |
 
-Windows 上同样的路径位于 `%APPDATA%\<editor>\User\globalStorage`，Linux 上是 `~/.config/<editor>/User/globalStorage`。若某个 build 在多个安装之间共享状态，最近列表会改放在 `~/.<build>-shared/sharedStorage/state.vscdb`，这个位置会被优先检查。
+Windows 上同样的路径位于 `%APPDATA%\<editor>\User\globalStorage`。若某个 build 在多个安装之间共享状态，最近列表会改放在 `~/.<build>-shared/sharedStorage/state.vscdb`，这个位置会被优先检查。
+
+Raycast 本身只提供 macOS 与 Windows 版本，`platforms` 声明的就是这两个。Windows 上通过 `node:sqlite` 读取状态数据库；`sqlite3` 命令行只是 macOS 的兜底，Windows 上不会使用。
 
 ### 最近列表到底是怎么读的
 
@@ -60,7 +62,7 @@ score = frecency(own openings) + 120 / (1 + rank / 3)
 | 在备用编辑器中打开       | `⌘ ⇧ E` |
 | 在终端中打开             | `⌘ T`   |
 | 在编辑器和终端中打开     | `⌘ ⇧ O` |
-| 在 Finder 中显示         | `⌘ F`   |
+| 在 Finder / 资源管理器中显示 | `⌘ F` |
 | Open With…               | `⌘ O`   |
 | 复制路径                 | `⌘ ⇧ C` |
 | 复制名称                 | `⌘ ⇧ .` |
@@ -68,13 +70,13 @@ score = frecency(own openings) + 120 / (1 + rank / 3)
 | 置顶 / 取消置顶          | `⌘ ⇧ P` |
 | 刷新                     | `⌘ R`   |
 
-快捷键沿用了 Quick Open Project，肌肉记忆可以直接迁移。
+快捷键沿用了 Quick Open Project，肌肉记忆可以直接迁移。Windows 上表中 `⌘` 一律换成 `Ctrl`（如 `⌘ ⇧ C` → `Ctrl + Shift + C`）。
 
 _Remove from &lt;editor&gt;_ 在本表中没有固定条目：它会为每个能写历史的来源各生成一条。只有当选中项目恰好只有一个可删除来源时，才借用 `Keyboard.Shortcut.Common.Remove` —— 两个及以上时，动作面板每个编辑器一项且不带快捷键，这样就不会有“到底删的是哪份历史”的歧义。
 
 ## 设置项
 
-- **数据来源**：VS Code、Cursor、Windsurf、VSCodium、Winc —— 各一个勾选框。前四个读取其 `state.vscdb` / `storage.json` 历史（或共享数据副本，见上文）；Winc 读取 `~/Library/Application Support/winc/state.json` 里的 `recent`。
+- **数据来源**：VS Code、Cursor、Windsurf、VSCodium、Winc —— 各一个勾选框。前四个读取其 `state.vscdb` / `storage.json` 历史（或共享数据副本，见上文）；Winc 读取 `~/Library/Application Support/winc/state.json`（Windows 上为 `%APPDATA%\winc\state.json`）里的 `recent`。
 - **要扫描的目录**：逗号分隔，`~` 会展开。扫描始终可用，一旦填了这个字段就参与发现。目录只索引一层，文件夹和散落文件都算；含 `.git`、`package.json`、`Cargo.toml`、`go.mod`、`pyproject.toml` 等的文件夹会按技术栈打标签。对于单个文件，“在终端中打开”和“在编辑器和终端中打开”作用于它所在的目录。
 - **默认编辑器**（`⌘E`）、**备用编辑器**（`⌘⇧E`）、**终端**（`⌘T`）：可以是任意应用。选 `Visual Studio Code`、`Cursor`…… 决定“在编辑器中打开”启动哪个应用，与项目是从哪里发现的无关。
 

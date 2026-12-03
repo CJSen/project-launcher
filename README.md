@@ -13,7 +13,7 @@ One search bar for every project on your machine. Project Launcher merges the re
 - **Frecency ranking.** Recent openings and frequent openings both count, the same way Quick Open Project ranks folders.
 - **Fuzzy search over names and paths.** `winc` finds `~/dev/winc-vscode-project`; `dev/winc` finds it too, with a lower score.
 - **Pinned projects** always on top, in a separate section.
-- **Editor, alternate editor, terminal, Finder** — plus _Open With_, copy path and copy name.
+- **Editor, alternate editor, terminal, Finder/File Explorer** — plus _Open With_, copy path and copy name.
 - **Deleted projects are reported**, not silently failing: opening a folder that no longer exists shows a toast instead of doing nothing.
 - **Removable history.** A project can be dropped from a specific editor's recent list, for real: the entry is deleted from that editor's own storage, not hidden here. Scanned folders have no such action, because nothing was recorded for them.
 
@@ -28,7 +28,9 @@ One search bar for every project on your machine. Project Launcher merges the re
 | Winc     | `~/Library/Application Support/winc/state.json` (`recent` array)        |
 | Scan     | Direct children of the directories you configure: folders **and** files |
 
-On Windows the same paths live under `%APPDATA%\<editor>\User\globalStorage`, on Linux under `~/.config/<editor>/User/globalStorage`. A build that shares state between installations keeps the recent list in `~/.<build>-shared/sharedStorage/state.vscdb` instead; that location is checked first.
+On Windows the same paths live under `%APPDATA%\<editor>\User\globalStorage`. A build that shares state between installations keeps the recent list in `~/.<build>-shared/sharedStorage/state.vscdb` instead; that location is checked first.
+
+Raycast itself ships for macOS and Windows only, which is what `platforms` declares. The Windows build reads the state database through `node:sqlite`; the `sqlite3` CLI is a macOS-only fallback and is never used there.
 
 ### How the recent list is actually read
 
@@ -60,7 +62,7 @@ score = frecency(own openings) + 120 / (1 + rank / 3)
 | Open in alternate editor          | `⌘ ⇧ E`  |
 | Open in terminal                  | `⌘ T`    |
 | Open in editor and terminal       | `⌘ ⇧ O`  |
-| Show in Finder                    | `⌘ F`    |
+| Show in Finder / File Explorer    | `⌘ F`    |
 | Open With…                        | `⌘ O`    |
 | Copy path                         | `⌘ ⇧ C`  |
 | Copy name                         | `⌘ ⇧ .`  |
@@ -68,13 +70,13 @@ score = frecency(own openings) + 120 / (1 + rank / 3)
 | Pin / unpin                       | `⌘ ⇧ P`  |
 | Refresh                           | `⌘ R`    |
 
-The shortcuts follow Quick Open Project, so muscle memory carries over.
+The shortcuts follow Quick Open Project, so muscle memory carries over. On Windows each one uses `Ctrl` where the table shows `⌘` (`⌘ ⇧ C` → `Ctrl + Shift + C`).
 
 _Remove from &lt;editor&gt;_ has no fixed entry in this table: it is generated once per source that can write its history. It borrows `Keyboard.Shortcut.Common.Remove` only when exactly one source on the selected project is removable — with two or more the action panel shows one item per editor and no shortcut, so there is no ambiguity about which history gets edited.
 
 ## Preferences
 
-- **Data sources**: VS Code, Cursor, Windsurf, VSCodium, Winc — one checkbox each. The first four read their `state.vscdb` / `storage.json` history (or the shared data copy, see below); Winc reads `recent` from `~/Library/Application Support/winc/state.json`.
+- **Data sources**: VS Code, Cursor, Windsurf, VSCodium, Winc — one checkbox each. The first four read their `state.vscdb` / `storage.json` history (or the shared data copy, see below); Winc reads `recent` from `~/Library/Application Support/winc/state.json` (`%APPDATA%\winc\state.json` on Windows).
 - **Directories to scan**: comma separated, `~` is expanded. Scanning is always on; it takes part in discovery as soon as this field is filled. A directory is indexed one level deep, folders and loose files alike; folders containing `.git`, `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml` and friends are tagged with their stack. For a single file, the terminal and _Open in editor + terminal_ actions work in the containing folder.
 - **Default editor** (`⌘E`), **Alternate editor** (`⌘⇧E`), **Terminal** (`⌘T`): any application. Picking `Visual Studio Code`, `Cursor`, … decides what "Open in editor" launches, independently of where the project was discovered.
 

@@ -9,5 +9,6 @@ export const windsurfSource = vscodeFamilySource({
   preferenceKey: "sourceWindsurf",
   storageFolder: "Windsurf",
   bundleId: "com.exafunction.windsurf",
+  aliases: ["Windsurf", "Windsurf.exe"],
   urlScheme: "windsurf",
 });

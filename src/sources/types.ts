@@ -46,7 +46,17 @@ export interface SourceDefinition<Id extends string = string> {
   /** Custom enabled check, for sources that depend on another preference. */
   isEnabled?(preferences: ExtensionPreferences): boolean;
   /** Editor identity, used to reopen remote workspaces in the right build. */
-  app?: { name: string; bundleId?: string; urlScheme: string };
+  app?: {
+    name: string;
+    bundleId?: string;
+    urlScheme: string;
+    /**
+     * Extra names the application can appear under. Windows reports an app by
+     * its executable ("Visual Studio Code"), not by the short name used here,
+     * and does not always expose a bundle ID.
+     */
+    aliases?: string[];
+  };
   load(context: SourceContext): Promise<SourceLoadResult>;
   /**
    * Deletes the project from the source's own history.

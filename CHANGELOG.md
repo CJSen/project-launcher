@@ -1,5 +1,19 @@
 # Project Launcher Changelog
 
+## [Windows support] - 2026-12-04
+
+- Shortcuts are declared per platform (`cmd` → `ctrl`, `opt` → `alt`); they were
+  `cmd`-only before and did not bind on Windows
+- Preference defaults are declared per platform instead of macOS-only paths, so
+  a Windows install no longer starts with unresolvable editor and terminal defaults
+- Terminals on Windows are spawned with the project as their working directory:
+  `wt.exe <dir>` and `cmd.exe <dir>` do not accept a directory argument
+- The `sqlite3` CLI fallback is skipped on Windows, where only `node:sqlite`
+  exists; an unreadable database is now reported instead of an empty list
+- Remote workspaces are reopened through the protocol handler on Windows
+- "Show in Finder" becomes "Show in File Explorer" there
+- Source apps match Windows display names and executables, not only bundle IDs
+
 ## [Bundled source icons] - 2026-12-04
 
 - Source badges show the editor's own logo instead of a text tag

@@ -18,6 +18,8 @@ export interface VscodeFamilyOptions<Id extends string> {
   storageFolder: string;
   bundleId: string;
   urlScheme: string;
+  /** How the application may be named on Windows, where bundle IDs are absent. */
+  aliases: string[];
 }
 
 /**
@@ -32,7 +34,7 @@ export function vscodeFamilySource<const Id extends string>(options: VscodeFamil
     icon: options.icon,
     color: options.color,
     preferenceKey: options.preferenceKey,
-    app: { name: options.label, bundleId: options.bundleId, urlScheme: options.urlScheme },
+    app: { name: options.label, bundleId: options.bundleId, urlScheme: options.urlScheme, aliases: options.aliases },
     async load() {
       const entries = await readRecentEntries(
         globalStorageDirectory(options.storageFolder),

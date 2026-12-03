@@ -18,7 +18,7 @@ export const wincSource: SourceDefinition<"winc"> = {
   icon: "winc.png",
   color: Color.Magenta,
   preferenceKey: "sourceWinc",
-  app: { name: "Winc", bundleId: "com.deeix.winc", urlScheme: "winc" },
+  app: { name: "Winc", bundleId: "com.deeix.winc", urlScheme: "winc", aliases: ["Winc", "Winc.exe"] },
   async load() {
     const recent = await readRecentProjects();
 
