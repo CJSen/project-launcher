@@ -3,6 +3,7 @@ import { cursorSource } from "./cursor";
 import { filesystemSource } from "./filesystem";
 import { vscodeSource } from "./vscode";
 import { vscodiumSource } from "./vscodium";
+import { wincSource } from "./winc";
 import { windsurfSource } from "./windsurf";
 import type { SourceDefinition } from "./types";
 
@@ -11,7 +12,14 @@ import type { SourceDefinition } from "./types";
  * has to be registered: order decides badge precedence, `id` becomes part of
  * `SourceId`, labels and colours are read from the definitions themselves.
  */
-export const SOURCES = [vscodeSource, cursorSource, windsurfSource, vscodiumSource, filesystemSource] as const;
+export const SOURCES = [
+  vscodeSource,
+  cursorSource,
+  windsurfSource,
+  vscodiumSource,
+  wincSource,
+  filesystemSource,
+] as const;
 
 /** Union of every registered source id, derived so it never drifts. */
 export type SourceId = (typeof SOURCES)[number]["id"];

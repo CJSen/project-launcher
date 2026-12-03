@@ -1,6 +1,6 @@
 # Project Launcher
 
-One search bar for every project on your machine. Project Launcher merges the recently opened projects of **VS Code**, **Cursor**, **Windsurf** and **VSCodium** with the folders you choose to index, ranks them by frecency, and opens them wherever you want.
+One search bar for every project on your machine. Project Launcher merges the recently opened projects of **VS Code**, **Cursor**, **Windsurf**, **VSCodium** and **Winc** with the folders you choose to index, ranks them by frecency, and opens them wherever you want.
 
 ## Features
 
@@ -65,7 +65,7 @@ The shortcuts follow Quick Open Project, so muscle memory carries over.
 
 ## Preferences
 
-- **Data sources**: VS Code, Cursor, Windsurf, VSCodium — one checkbox each.
+- **Data sources**: VS Code, Cursor, Windsurf, VSCodium, Winc — one checkbox each. The first four read their `state.vscdb` / `storage.json` history; Winc reads `recent` from `~/Library/Application Support/winc/state.json`.
 - **Directories to scan**: comma separated, `~` is expanded. Scanning is always on; it takes part in discovery as soon as this field is filled. A directory is indexed one level deep, folders and loose files alike; folders containing `.git`, `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml` and friends are tagged with their stack. For a single file, the terminal and _Open in editor + terminal_ actions work in the containing folder.
 - **Default editor** (`⌘E`), **Alternate editor** (`⌘⇧E`), **Terminal** (`⌘T`): any application. Picking `Visual Studio Code`, `Cursor`, … decides what "Open in editor" launches, independently of where the project was discovered.
 
@@ -88,6 +88,7 @@ src/
 │   ├── cursor.ts
 │   ├── windsurf.ts
 │   ├── vscodium.ts
+│   ├── winc.ts              # state.json reader (not a VS Code fork)
 │   └── filesystem.ts        # directory scanning + stack detection
 ├── actions/
 │   ├── open-editor.ts

@@ -1,5 +1,11 @@
 # Project Launcher Changelog
 
+## [Winc support] - 2026-12-04
+
+- Added Winc as a data source, reading the `recent` list from
+  `~/Library/Application Support/winc/state.json`
+- New `sourceWinc` preference, enabled by default
+
 ## [Source registry] - 2026-12-04
 
 - Data sources are a registry: each source owns its id, label, badge colour,

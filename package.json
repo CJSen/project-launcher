@@ -2,7 +2,7 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "project-launcher",
   "title": "Project Launcher",
-  "description": "One search bar for every project: recent entries from VS Code, Cursor, Windsurf and VSCodium, plus folders you index, ranked by frecency.",
+  "description": "One search bar for every project: recent entries from VS Code, Cursor, Windsurf, VSCodium and Winc, plus folders you index, ranked by frecency.",
   "icon": "icon.png",
   "author": "cjsen",
   "categories": [
@@ -25,14 +25,6 @@
   ],
   "preferences": [
     {
-      "name": "sourceVSCode",
-      "type": "checkbox",
-      "label": "VS Code Recent Projects",
-      "required": false,
-      "default": true,
-      "description": "Read the recently opened projects of Visual Studio Code."
-    },
-    {
       "name": "sourceCursor",
       "type": "checkbox",
       "label": "Cursor Recent Projects",
@@ -41,12 +33,12 @@
       "description": "Read the recently opened projects of Cursor."
     },
     {
-      "name": "sourceWindsurf",
+      "name": "sourceVSCode",
       "type": "checkbox",
-      "label": "Windsurf Recent Projects",
+      "label": "VS Code Recent Projects",
       "required": false,
-      "default": false,
-      "description": "Read the recently opened projects of Windsurf."
+      "default": true,
+      "description": "Read the recently opened projects of Visual Studio Code."
     },
     {
       "name": "sourceVSCodium",
@@ -55,6 +47,22 @@
       "required": false,
       "default": false,
       "description": "Read the recently opened projects of VSCodium."
+    },
+    {
+      "name": "sourceWinc",
+      "type": "checkbox",
+      "label": "Winc Recent Projects",
+      "required": false,
+      "default": true,
+      "description": "Read the recently opened folders of Winc."
+    },
+    {
+      "name": "sourceWindsurf",
+      "type": "checkbox",
+      "label": "Windsurf Recent Projects",
+      "required": false,
+      "default": false,
+      "description": "Read the recently opened projects of Windsurf."
     },
     {
       "name": "scanDirectories",
