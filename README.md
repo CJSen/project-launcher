@@ -4,7 +4,7 @@ One search bar for every project on your machine. Project Launcher merges the re
 
 ## Features
 
-- **One unified list.** The same folder opened in three editors shows up once, with all three sources as badges.
+- **One unified list.** The same folder opened in three editors shows up once, with all three sources as badges — each badge is the editor's own logo, bundled in `assets/` so it does not depend on the editor being installed.
 - **Single files count.** A script, notebook or note sitting loose in an indexed directory is a project too — it opens in the editor like any folder. Hidden files are skipped.
 - **Remote workspaces included.** SSH, WSL and dev-container projects are listed next to local ones and reopened through the editor's URL scheme.
 - **Only what you enable.** Every editor has its own checkbox in the extension preferences; directory scanning runs whenever at least one directory is configured. Disabled sources are never read.

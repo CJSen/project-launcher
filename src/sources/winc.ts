@@ -15,6 +15,7 @@ const MAX_ENTRIES = 200;
 export const wincSource: SourceDefinition<"winc"> = {
   id: "winc",
   label: "Winc",
+  icon: "winc.png",
   color: Color.Magenta,
   preferenceKey: "sourceWinc",
   app: { name: "Winc", bundleId: "com.deeix.winc", urlScheme: "winc" },

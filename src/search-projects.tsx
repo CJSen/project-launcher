@@ -18,7 +18,7 @@ import { discoverProjects } from "./core/discovery";
 import type { Project } from "./core/project";
 import { applyUsage, rankProjects } from "./core/ranking";
 import { setProjectPinned, type UsageStore } from "./core/usage";
-import { SOURCE_COLORS, SOURCE_LABELS } from "./sources";
+import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS } from "./sources";
 import {
   enabledSources,
   hasEnabledSource,
@@ -74,7 +74,7 @@ export default function SearchProjects() {
             <ProjectItem
               key={project.id}
               project={project}
-              preferences={preferences}
+                preferences={preferences}
               onUsageChange={setUsage}
               onRefresh={revalidate}
             />
@@ -134,12 +134,13 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
     await showToast({ title: isPinned ? "Unpinned project" : "Pinned project" });
   };
 
-  const accessories: List.Item.Accessory[] = [
-    ...project.sources.map((source) => ({
-      tag: { value: SOURCE_LABELS[source], color: SOURCE_COLORS[source] },
-      tooltip: `Found in ${SOURCE_LABELS[source]}`,
-    })),
-  ];
+  // The editor's own app icon; a coloured tag when the app is not installed.
+  const accessories: List.Item.Accessory[] = project.sources.map((source) => {
+    const tooltip = `Found in ${SOURCE_LABELS[source]}`;
+    const icon = SOURCE_ICONS[source];
+
+    return icon ? { icon, tooltip } : { tag: { value: SOURCE_LABELS[source], color: SOURCE_COLORS[source] }, tooltip };
+  });
 
   if (project.remote) {
     accessories.push({ tag: { value: "Remote", color: Color.Purple }, tooltip: "Opened over SSH, WSL or a container" });

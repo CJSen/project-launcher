@@ -3,6 +3,7 @@ import { vscodeFamilySource } from "./vscode-family";
 
 export const vscodiumSource = vscodeFamilySource({
   id: "vscodium",
+  icon: "vscodium.png",
   label: "VSCodium",
   color: Color.Orange,
   preferenceKey: "sourceVSCodium",

@@ -1,5 +1,12 @@
 # Project Launcher Changelog
 
+## [Bundled source icons] - 2026-12-04
+
+- Source badges show the editor's own logo instead of a text tag
+- Icons ship in `assets/` (128×128 PNG) and are declared by each source, so no
+  lookup of installed applications happens at runtime
+- Directory scanning keeps its coloured tag, as it has no app of its own
+
 ## [Winc support] - 2026-12-04
 
 - Added Winc as a data source, reading the `recent` list from

@@ -8,6 +8,8 @@ import type { SourceDefinition } from "./types";
 export interface VscodeFamilyOptions<Id extends string> {
   id: Id;
   label: string;
+  /** Bundled badge icon in `assets/`. */
+  icon: string;
   color: Color;
   /** Preference checkbox, mirroring the entry in `package.json`. */
   preferenceKey: string;
@@ -28,6 +30,7 @@ export function vscodeFamilySource<const Id extends string>(
   return {
     id: options.id,
     label: options.label,
+    icon: options.icon,
     color: options.color,
     preferenceKey: options.preferenceKey,
     app: { name: options.label, bundleId: options.bundleId, urlScheme: options.urlScheme },

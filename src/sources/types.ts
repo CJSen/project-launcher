@@ -24,8 +24,14 @@ export interface SourceDefinition<Id extends string = string> {
   id: Id;
   /** Badge label. */
   label: string;
-  /** Badge colour. */
+  /** Badge colour, also the fallback when the source has no bundled icon. */
   color: Color;
+  /**
+   * Bundled badge icon, referenced by file name from `assets/` — "vscode.png"
+   * for `assets/vscode.png`. Shipped with the extension, so it does not depend
+   * on the editor being installed locally.
+   */
+  icon?: string;
   /** Preference checkbox that switches this source on; omit to always run it. */
   preferenceKey?: string;
   /** Custom enabled check, for sources that depend on another preference. */

@@ -35,6 +35,11 @@ export const SOURCE_COLORS = Object.fromEntries(
   SOURCES.map((source) => [source.id, source.color] as const),
 ) as Record<SourceId, Color>;
 
+/** Bundled badge icons, for the sources that ship one. */
+export const SOURCE_ICONS: Partial<Record<SourceId, string>> = Object.fromEntries(
+  SOURCES.flatMap((source) => (source.icon ? [[source.id, source.icon] as const] : [])),
+);
+
 export function sourceById(id: string): SourceDefinition | undefined {
   return SOURCES.find((source) => source.id === id);
 }

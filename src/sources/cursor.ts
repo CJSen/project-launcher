@@ -3,6 +3,7 @@ import { vscodeFamilySource } from "./vscode-family";
 
 export const cursorSource = vscodeFamilySource({
   id: "cursor",
+  icon: "cursor.png",
   label: "Cursor",
   color: Color.Purple,
   preferenceKey: "sourceCursor",

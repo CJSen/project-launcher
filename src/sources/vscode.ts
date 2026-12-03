@@ -3,6 +3,7 @@ import { vscodeFamilySource } from "./vscode-family";
 
 export const vscodeSource = vscodeFamilySource({
   id: "vscode",
+  icon: "vscode.png",
   label: "VS Code",
   color: Color.Blue,
   preferenceKey: "sourceVSCode",
