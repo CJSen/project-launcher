@@ -49,6 +49,7 @@ export const filesystemSource: SourceDefinition<"filesystem"> = {
   id: "filesystem",
   label: "Scan",
   color: Color.SecondaryText,
+  icon: "folder.png",
   isEnabled: (preferences: ExtensionPreferences) => parseScanDirectories(preferences.scanDirectories).length > 0,
   load: (context) => getFilesystemProjects(context.scanDirectories),
 };
