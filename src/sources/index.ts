@@ -1,0 +1,58 @@
+import type { Application, Color } from "@raycast/api";
+import { cursorSource } from "./cursor";
+import { filesystemSource } from "./filesystem";
+import { vscodeSource } from "./vscode";
+import { vscodiumSource } from "./vscodium";
+import { windsurfSource } from "./windsurf";
+import type { SourceDefinition } from "./types";
+
+/**
+ * Every data source, in badge order. This list is the only place a new source
+ * has to be registered: order decides badge precedence, `id` becomes part of
+ * `SourceId`, labels and colours are read from the definitions themselves.
+ */
+export const SOURCES = [vscodeSource, cursorSource, windsurfSource, vscodiumSource, filesystemSource] as const;
+
+/** Union of every registered source id, derived so it never drifts. */
+export type SourceId = (typeof SOURCES)[number]["id"];
+
+/** Order used when a project comes from more than one source. */
+export const SOURCE_ORDER: SourceId[] = SOURCES.map((source) => source.id);
+
+export const SOURCE_LABELS = Object.fromEntries(
+  SOURCES.map((source) => [source.id, source.label] as const),
+) as Record<SourceId, string>;
+
+export const SOURCE_COLORS = Object.fromEntries(
+  SOURCES.map((source) => [source.id, source.color] as const),
+) as Record<SourceId, Color>;
+
+export function sourceById(id: string): SourceDefinition | undefined {
+  return SOURCES.find((source) => source.id === id);
+}
+
+/**
+ * Source an application belongs to. Remote workspaces can only be reopened
+ * through the URL scheme of the editor that knows the remote host, so the
+ * action target has to be mapped back to a registered build.
+ */
+export function sourceForApplication(application?: Application): SourceDefinition | undefined {
+  if (!application) {
+    return undefined;
+  }
+
+  for (const source of SOURCES) {
+    if (source.app?.bundleId && source.app.bundleId === application.bundleId) {
+      return source;
+    }
+  }
+
+  const haystack = `${application.name ?? ""} ${application.path ?? ""}`.toLowerCase();
+  for (const source of SOURCES) {
+    if (source.app && haystack.includes(source.app.name.toLowerCase())) {
+      return source;
+    }
+  }
+
+  return undefined;
+}

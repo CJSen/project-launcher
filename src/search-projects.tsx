@@ -18,24 +18,15 @@ import { discoverProjects } from "./core/discovery";
 import type { Project } from "./core/project";
 import { applyUsage, rankProjects } from "./core/ranking";
 import { setProjectPinned, type UsageStore } from "./core/usage";
-import { SOURCE_LABELS, type SourceId } from "./lib/editor-config";
+import { SOURCE_COLORS, SOURCE_LABELS } from "./sources";
 import {
-  enabledEditors,
+  enabledSources,
   hasEnabledSource,
-  isFilesystemEnabled,
   scanDirectories,
   type ExtensionPreferences,
 } from "./lib/preferences";
 
 const EMPTY_USAGE: UsageStore = { records: {} };
-
-const SOURCE_COLORS: Record<SourceId, Color> = {
-  vscode: Color.Blue,
-  cursor: Color.Purple,
-  windsurf: Color.Green,
-  vscodium: Color.Orange,
-  filesystem: Color.SecondaryText,
-};
 
 export default function SearchProjects() {
   const preferences = getPreferenceValues<ExtensionPreferences>();
@@ -47,8 +38,8 @@ export default function SearchProjects() {
     }
 
     return discoverProjects({
-      editors: enabledEditors(current),
-      scanDirectories: isFilesystemEnabled(current) ? scanDirectories(current) : [],
+      sources: enabledSources(current),
+      scanDirectories: scanDirectories(current),
     });
   }, []);
 

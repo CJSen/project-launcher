@@ -1,8 +1,12 @@
 import type { Dirent } from "fs";
 import { readdir } from "fs/promises";
+import { Color } from "@raycast/api";
 import { homedir } from "os";
 import path from "path";
-import { createProject, type Project } from "../core/project";
+import { createProject, type Project, type ProjectKind } from "../core/project";
+import type { ExtensionPreferences } from "../lib/preferences";
+import { parseScanDirectories } from "../lib/scan-directories";
+import type { SourceDefinition, SourceLoadResult } from "./types";
 
 /** Files that identify the stack of a project, in priority order. */
 const TECHNOLOGY_MARKERS: [string, string][] = [
@@ -33,20 +37,23 @@ const MAX_PROJECTS_PER_DIRECTORY = 500;
 /** Parallel directory reads; keeps scanning fast without exhausting file handles. */
 const SCAN_CONCURRENCY = 16;
 
-export interface ScanResult {
-  projects: Project[];
-  /** Non-fatal problems, e.g. a directory that no longer exists. */
-  warnings: string[];
-}
-
 /**
  * Indexes the direct children of the configured directories: folders are
  * projects, single files are indexed as well (so a lone script or notebook in
  * the root shows up), and `.code-workspace` files become workspace projects.
- * Each directory is read once, plus one shallow read per folder to detect its
- * stack.
+ *
+ * Unlike the editor sources this one carries no history, so it only runs when
+ * the user configured at least one directory.
  */
-export async function getFilesystemProjects(directories: string[]): Promise<ScanResult> {
+export const filesystemSource: SourceDefinition<"filesystem"> = {
+  id: "filesystem",
+  label: "Scan",
+  color: Color.SecondaryText,
+  isEnabled: (preferences: ExtensionPreferences) => parseScanDirectories(preferences.scanDirectories).length > 0,
+  load: (context) => getFilesystemProjects(context.scanDirectories),
+};
+
+async function getFilesystemProjects(directories: string[]): Promise<SourceLoadResult> {
   const projects = new Map<string, Project>();
   const warnings: string[] = [];
 
@@ -102,23 +109,8 @@ function isIndexableFile(entry: Dirent): boolean {
   return entry.isFile() && !entry.name.startsWith(".");
 }
 
-function kindOfFile(name: string): Project["kind"] {
+function kindOfFile(name: string): ProjectKind {
   return name.endsWith(".code-workspace") ? "workspace" : "file";
-}
-
-export function parseScanDirectories(value: string | undefined): string[] {
-  if (!value) {
-    return [];
-  }
-
-  return [
-    ...new Set(
-      value
-        .split(",")
-        .map((directory) => directory.trim())
-        .filter(Boolean),
-    ),
-  ];
 }
 
 async function detectTechnology(projectPath: string): Promise<string | undefined> {

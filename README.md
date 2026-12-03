@@ -81,6 +81,9 @@ src/
 │   ├── ranking.ts           # frecency, fuzzy scoring, ordering
 │   └── usage.ts             # local opening history + pins
 ├── sources/
+│   ├── index.ts             # the registry — SOURCES decides what exists
+│   ├── types.ts             # the SourceDefinition contract
+│   ├── vscode-family.ts     # history → projects, shared by the VS Code forks
 │   ├── vscode.ts
 │   ├── cursor.ts
 │   ├── windsurf.ts
@@ -91,13 +94,43 @@ src/
 │   ├── open-terminal.ts
 │   └── reveal-finder.ts
 └── lib/
-    ├── editor-config.ts     # editor definitions and storage locations
-    ├── editor-projects.ts   # history → projects
+    ├── editor-paths.ts      # globalStorage locations, remote URI schemes
     ├── recent-entries.ts    # state.vscdb + storage.json readers
+    ├── scan-directories.ts  # parsing of the "Directories to Scan" field
     └── preferences.ts       # typed access to the preferences
 ```
 
-Adding Zed, JetBrains or another Electron fork means adding an entry to `EDITORS` in `lib/editor-config.ts` and a four-line file in `sources/`.
+### Adding a source
+
+A source carries its own identity, badge, preference key and loader, so adding
+one touches two places:
+
+1. a new file in `sources/`;
+2. one line in the `SOURCES` array in `sources/index.ts`.
+
+Badge order, `SourceId`, labels, colours and preference wiring are derived from
+that array — no other file has to change. A VS Code fork is only its identity:
+
+```ts
+export const traeSource = vscodeFamilySource({
+  id: "trae",
+  label: "Trae",
+  color: Color.Amber,
+  preferenceKey: "sourceTrae",
+  storageFolder: "Trae",
+  bundleId: "com.trae.app",
+  urlScheme: "trae",
+});
+```
+
+Editors with a different storage format (Zed's SQLite database, JetBrains' XML,
+Sublime's session file) export a plain `SourceDefinition` instead and do their
+own parsing in `load()`.
+
+One thing cannot be derived: `package.json` is the Raycast manifest, so a new
+source still needs its `checkbox` entry there. Without it the toggle never
+appears and the source stays off.
+
 
 ## Limitations
 

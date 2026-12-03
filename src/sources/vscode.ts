@@ -1,6 +1,12 @@
-import type { Project } from "../core/project";
-import { getEditorProjects } from "../lib/editor-projects";
+import { Color } from "@raycast/api";
+import { vscodeFamilySource } from "./vscode-family";
 
-export function getVSCodeProjects(): Promise<Project[]> {
-  return getEditorProjects("vscode");
-}
+export const vscodeSource = vscodeFamilySource({
+  id: "vscode",
+  label: "VS Code",
+  color: Color.Blue,
+  preferenceKey: "sourceVSCode",
+  storageFolder: "Code",
+  bundleId: "com.microsoft.VSCode",
+  urlScheme: "vscode",
+});

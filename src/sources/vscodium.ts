@@ -1,6 +1,12 @@
-import type { Project } from "../core/project";
-import { getEditorProjects } from "../lib/editor-projects";
+import { Color } from "@raycast/api";
+import { vscodeFamilySource } from "./vscode-family";
 
-export function getVSCodiumProjects(): Promise<Project[]> {
-  return getEditorProjects("vscodium");
-}
+export const vscodiumSource = vscodeFamilySource({
+  id: "vscodium",
+  label: "VSCodium",
+  color: Color.Orange,
+  preferenceKey: "sourceVSCodium",
+  storageFolder: "VSCodium",
+  bundleId: "com.vscodium",
+  urlScheme: "vscodium",
+});

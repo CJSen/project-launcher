@@ -1,6 +1,12 @@
-import type { Project } from "../core/project";
-import { getEditorProjects } from "../lib/editor-projects";
+import { Color } from "@raycast/api";
+import { vscodeFamilySource } from "./vscode-family";
 
-export function getWindsurfProjects(): Promise<Project[]> {
-  return getEditorProjects("windsurf");
-}
+export const windsurfSource = vscodeFamilySource({
+  id: "windsurf",
+  label: "Windsurf",
+  color: Color.Green,
+  preferenceKey: "sourceWindsurf",
+  storageFolder: "Windsurf",
+  bundleId: "com.exafunction.windsurf",
+  urlScheme: "windsurf",
+});

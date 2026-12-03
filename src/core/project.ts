@@ -1,6 +1,6 @@
 import { homedir } from "os";
 import path from "path";
-import type { SourceId } from "../lib/editor-config";
+import type { SourceId } from "../sources";
 
 export type ProjectKind = "folder" | "workspace" | "file";
 

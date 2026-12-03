@@ -1,4 +1,4 @@
-import { SOURCE_ORDER, type SourceId } from "../lib/editor-config";
+import { SOURCE_ORDER, type SourceId } from "../sources";
 import type { Project } from "./project";
 
 export interface SourceResult {

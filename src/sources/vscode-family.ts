@@ -1,0 +1,51 @@
+import type { Color } from "@raycast/api";
+import { createProject } from "../core/project";
+import { globalStorageDirectory } from "../lib/editor-paths";
+import { readRecentEntries } from "../lib/recent-entries";
+import type { SourceId } from "./index";
+import type { SourceDefinition } from "./types";
+
+export interface VscodeFamilyOptions<Id extends string> {
+  id: Id;
+  label: string;
+  color: Color;
+  /** Preference checkbox, mirroring the entry in `package.json`. */
+  preferenceKey: string;
+  /** `product.nameShort` of the build: its folder under Application Support. */
+  storageFolder: string;
+  bundleId: string;
+  urlScheme: string;
+}
+
+/**
+ * VS Code and its forks share one history format, so a new fork only has to
+ * declare its identity. Editors with a different storage format (Zed's SQLite
+ * database, JetBrains' XML, …) write their own `SourceDefinition` instead.
+ */
+export function vscodeFamilySource<const Id extends string>(
+  options: VscodeFamilyOptions<Id>,
+): SourceDefinition<Id> {
+  return {
+    id: options.id,
+    label: options.label,
+    color: options.color,
+    preferenceKey: options.preferenceKey,
+    app: { name: options.label, bundleId: options.bundleId, urlScheme: options.urlScheme },
+    async load() {
+      const entries = await readRecentEntries(globalStorageDirectory(options.storageFolder));
+
+      return {
+        projects: entries.map((entry) =>
+          createProject({
+            path: entry.path,
+            kind: entry.kind,
+            // The factory is the registration point: the id is known to be a source.
+            source: options.id as SourceId,
+            rank: entry.rank,
+            remote: entry.remote,
+          }),
+        ),
+      };
+    },
+  };
+}

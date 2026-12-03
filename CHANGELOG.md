@@ -1,5 +1,14 @@
 # Project Launcher Changelog
 
+## [Source registry] - 2026-12-04
+
+- Data sources are a registry: each source owns its id, label, badge colour,
+  preference key, editor identity and loader in `src/sources`
+- Adding an editor is now one file plus one line in `sources/index.ts`; badge
+  order, `SourceId`, labels, colours and preference wiring are derived
+- Removed the central `lib/editor-config.ts` and `lib/editor-projects.ts` tables
+- Fixed a reversed dependency: preference parsing no longer imports from `sources/`
+
 ## [Initial Version] - 2026-12-03
 
 - Unified search across the recent projects of VS Code, Cursor, Windsurf and VSCodium

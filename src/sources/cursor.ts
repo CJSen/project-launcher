@@ -1,6 +1,12 @@
-import type { Project } from "../core/project";
-import { getEditorProjects } from "../lib/editor-projects";
+import { Color } from "@raycast/api";
+import { vscodeFamilySource } from "./vscode-family";
 
-export function getCursorProjects(): Promise<Project[]> {
-  return getEditorProjects("cursor");
-}
+export const cursorSource = vscodeFamilySource({
+  id: "cursor",
+  label: "Cursor",
+  color: Color.Purple,
+  preferenceKey: "sourceCursor",
+  storageFolder: "Cursor",
+  bundleId: "com.todesktop.230313mzl4w4u92",
+  urlScheme: "cursor",
+});

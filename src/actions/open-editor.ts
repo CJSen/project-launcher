@@ -3,7 +3,8 @@ import { existsSync } from "fs";
 import type { Project } from "../core/project";
 import { projectDirectory } from "../core/project";
 import { recordProjectOpen, type UsageStore } from "../core/usage";
-import { EDITORS, editorForApplication, remoteUriForScheme, type SourceId } from "../lib/editor-config";
+import { sourceById, sourceForApplication } from "../sources";
+import { remoteUriForScheme } from "../lib/editor-paths";
 
 /**
  * Opens a project in the configured editor and records the opening so the
@@ -69,6 +70,9 @@ export async function ensureProjectExists(project: Project): Promise<boolean> {
   return false;
 }
 
+/** Last resort when neither the target app nor the discovering source is known. */
+const FALLBACK_URL_SCHEME = "vscode";
+
 /**
  * Remote workspaces can only be reopened by an editor that knows the remote
  * host, so prefer the build of the chosen app and fall back to the editor the
@@ -76,13 +80,11 @@ export async function ensureProjectExists(project: Project): Promise<boolean> {
  */
 function remoteTarget(project: Project, editor?: Application): string {
   const scheme =
-    editorForApplication(editor)?.urlScheme ?? sourceScheme(project.sources[0]) ?? EDITORS.vscode.urlScheme;
+    sourceForApplication(editor)?.app?.urlScheme ??
+    sourceById(project.sources[0] ?? "")?.app?.urlScheme ??
+    FALLBACK_URL_SCHEME;
 
   return remoteUriForScheme(project.remote?.uri ?? "", scheme);
-}
-
-function sourceScheme(source: SourceId | undefined): string | undefined {
-  return source && source !== "filesystem" ? EDITORS[source].urlScheme : undefined;
 }
 
 async function openPath(projectTarget: string, application?: Application): Promise<boolean> {
