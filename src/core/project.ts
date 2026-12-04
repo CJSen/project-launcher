@@ -88,11 +88,12 @@ export function createProject(input: ProjectInput): Project {
 }
 
 /**
- * Directory that stands for the project on disk: the folder itself for folders
- * and workspaces, the containing folder for a single file.
+ * Directory that stands for the project on disk: the folder itself, or the
+ * containing folder for a workspace file and a single file. Terminals and file
+ * managers need a directory — a `.code-workspace` file is not one.
  */
 export function projectDirectory(project: Project): string {
-  return project.kind === "file" ? path.dirname(project.path) : project.path;
+  return project.kind === "folder" ? project.path : path.dirname(project.path);
 }
 
 function defaultKind(target: string): ProjectKind {
