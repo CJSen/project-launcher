@@ -69,8 +69,8 @@ interface DatabaseHistory {
 }
 
 type SqliteStatement = {
-  all: () => unknown[];
-  run: (key: string, value: string) => unknown;
+  all: (...params: (string | number)[]) => unknown[];
+  run: (...params: (string | number)[]) => unknown;
 };
 
 type SqliteDatabase = {
@@ -131,10 +131,10 @@ export async function readRecentHistory(storageDir: string, sharedDatabases: str
 /**
  * Deletes a project from the editor's recent list.
  *
- * The database row is read again instead of trusting a cached entry, so the
- * write replaces the list that is on disk right now. Entries derived from
- * `storage.json` cannot be removed: the editor rebuilds them from its own
- * profile and window state.
+ * The list is filtered inside the write transaction, against the row that is on
+ * disk at that moment, so an entry the editor added in between is still kept.
+ * Entries derived from `storage.json` cannot be removed: the editor rebuilds
+ * them from its own profile and window state.
  */
 export async function removeRecentEntry(
   storageDir: string,
@@ -146,18 +146,17 @@ export async function removeRecentEntry(
     return "unsupported";
   }
 
-  const target = toRecentEntries(found.history.entries).find((entry) => recentEntryId(entry) === targetId);
-  if (!target) {
-    return "not-found";
-  }
+  const removed = await writeStoredEntries(found.databasePath, found.history.storageKey, (entries) => {
+    const target = toRecentEntries(entries).find((entry) => recentEntryId(entry) === targetId);
+    if (!target) {
+      return undefined;
+    }
 
-  const remaining = found.history.entries.filter((entry) => storedEntryUri(entry) !== target.storedUri);
-  if (remaining.length === found.history.entries.length) {
-    return "not-found";
-  }
+    const remaining = entries.filter((entry) => storedEntryUri(entry) !== target.storedUri);
+    return remaining.length === entries.length ? undefined : remaining;
+  });
 
-  await writeStoredEntries(found.databasePath, found.history.storageKey, remaining);
-  return "removed";
+  return removed ? "removed" : "not-found";
 }
 
 /** Identity of a stored entry, matching `Project.id` for the same project. */
@@ -216,7 +215,10 @@ async function readFromStateDatabase(databasePath: string): Promise<DatabaseHist
     }
 
     const entries = parseEntryArray(row.value);
-    if (entries.length > 0) {
+    // An empty list is a real history: the user removed their last project.
+    // Only an absent or unusable row falls through to the next location, which
+    // is what keeps a removed project from coming back through `storage.json`.
+    if (entries) {
       return { entries, storageKey };
     }
   }
@@ -275,18 +277,21 @@ async function queryDatabase(databasePath: string, query: string): Promise<Datab
 }
 
 /**
- * Writes the list back, keeping every other field of the stored value intact:
- * the row belongs to the editor, so only `entries` is replaced.
+ * Rewrites the stored list, keeping every other field of the value intact: the
+ * row belongs to the editor, so only `entries` is replaced.
+ *
+ * `mutate` receives the entries as they are stored right now and returns the
+ * list to save, or `undefined` when there is nothing to write. The database is
+ * locked for the read *and* the write, so a list the editor appended to in
+ * between is not silently overwritten with an older copy.
  */
 async function writeStoredEntries(
   databasePath: string,
   storageKey: RecentStorageKey,
-  entries: StoredEntry[],
-): Promise<void> {
-  const payload = await readStoredPayload(databasePath, storageKey);
-  const value = JSON.stringify({ ...payload, entries });
-
+  mutate: (entries: StoredEntry[]) => StoredEntry[] | undefined,
+): Promise<boolean> {
   const DatabaseSync = await loadSqlite();
+
   if (!DatabaseSync) {
     if (!SQLITE_CLI_SUPPORTED) {
       throw new Error(
@@ -294,30 +299,69 @@ async function writeStoredEntries(
       );
     }
 
-    const escaped = value.replace(/'/g, "''");
+    // The CLI cannot hold a session open across the read, so the value is read
+    // first and written back in one transaction. `sqlite3` is not available on
+    // Windows anyway, where this branch never runs.
+    const payload = await readStoredPayload(databasePath, storageKey);
+    const next = mutate(storedEntriesOf(payload));
+    if (!next) {
+      return false;
+    }
+
+    const value = JSON.stringify({ ...payload, entries: next }).replace(/'/g, "''");
+    // `-bail` stops at the first failing statement, so a locked database cannot
+    // let the INSERT through in autocommit mode after BEGIN failed.
     await execFileAsync("sqlite3", [
+      "-bail",
       databasePath,
-      `INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('${storageKey}', '${escaped}');`,
+      `BEGIN IMMEDIATE; INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('${storageKey}', '${value}'); COMMIT;`,
     ]);
-    return;
+    return true;
   }
 
   const database = new DatabaseSync(databasePath);
   try {
-    database.exec("BEGIN");
-    database.prepare("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)").run(storageKey, value);
+    // Wait for the editor instead of failing straight away when it holds a lock.
+    database.exec("PRAGMA busy_timeout = 3000");
+    database.exec("BEGIN IMMEDIATE");
+
+    // Synchronous from here to COMMIT, so nothing the editor writes can land
+    // between the read and the update.
+    const payload = storedPayloadOf(rawStoredValue(database, storageKey));
+    const next = mutate(storedEntriesOf(payload));
+    if (!next) {
+      database.exec("ROLLBACK");
+      return false;
+    }
+
+    database
+      .prepare("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)")
+      .run(storageKey, JSON.stringify({ ...payload, entries: next }));
     database.exec("COMMIT");
+    return true;
   } catch (error) {
-    database.exec("ROLLBACK");
+    // BEGIN can fail on its own, in which case there is nothing to roll back and
+    // a failing ROLLBACK would hide the real reason.
+    try {
+      database.exec("ROLLBACK");
+    } catch {
+      // No transaction was open.
+    }
+
     throw error;
   } finally {
     database.close();
   }
 }
 
-async function readStoredPayload(databasePath: string, storageKey: RecentStorageKey): Promise<Record<string, unknown>> {
-  const rows = await queryDatabase(databasePath, `SELECT key, value FROM ItemTable WHERE key = '${storageKey}'`);
-  const raw = rows[0]?.value;
+/** Raw `value` column of a row, read on an open writing connection. */
+function rawStoredValue(database: SqliteDatabase, storageKey: RecentStorageKey): string | undefined {
+  const rows = database.prepare("SELECT value FROM ItemTable WHERE key = ?").all(storageKey);
+  const value = (rows[0] as { value?: unknown } | undefined)?.value;
+  return typeof value === "string" ? value : undefined;
+}
+
+function storedPayloadOf(raw: string | undefined): Record<string, unknown> {
   if (!raw) {
     return {};
   }
@@ -330,13 +374,26 @@ async function readStoredPayload(databasePath: string, storageKey: RecentStorage
   }
 }
 
-function parseEntryArray(value: string): StoredEntry[] {
+function storedEntriesOf(payload: Record<string, unknown>): StoredEntry[] {
+  return Array.isArray(payload.entries) ? (payload.entries.filter(isStoredEntry) as StoredEntry[]) : [];
+}
+
+async function readStoredPayload(databasePath: string, storageKey: RecentStorageKey): Promise<Record<string, unknown>> {
+  const rows = await queryDatabase(databasePath, `SELECT key, value FROM ItemTable WHERE key = '${storageKey}'`);
+  return storedPayloadOf(rows[0]?.value);
+}
+
+/** Parsed `entries` array, or `undefined` when the value holds no usable list. */
+function parseEntryArray(value: string): StoredEntry[] | undefined {
   try {
     const parsed: unknown = JSON.parse(value);
-    const entries = isRecord(parsed) ? parsed.entries : undefined;
-    return Array.isArray(entries) ? (entries.filter(isStoredEntry) as StoredEntry[]) : [];
+    if (!isRecord(parsed) || !Array.isArray(parsed.entries)) {
+      return undefined;
+    }
+
+    return parsed.entries.filter(isStoredEntry) as StoredEntry[];
   } catch {
-    return [];
+    return undefined;
   }
 }
 
