@@ -1,16 +1,18 @@
 import {
   Action,
   ActionPanel,
+  Alert,
   Color,
   Icon,
   List,
   Toast,
+  confirmAlert,
   getPreferenceValues,
   openExtensionPreferences,
   showToast,
   type Application,
 } from "@raycast/api";
-import { usePromise } from "@raycast/utils";
+import { showFailureToast, usePromise } from "@raycast/utils";
 import { useEffect, useMemo, useState } from "react";
 import { openProjectInEditor, openProjectInEditorAndTerminal } from "./actions/open-editor";
 import { openProjectInTerminal } from "./actions/open-terminal";
@@ -51,6 +53,22 @@ export default function ProjectLauncher() {
       setUsage(data.usage);
     }
   }, [data]);
+
+  // A source that fails only removes its projects from the list. When another
+  // source still returns results the empty state never renders, so the warning
+  // has to be raised on its own or it is lost.
+  const warnings = data?.warnings;
+  useEffect(() => {
+    if (!warnings || warnings.length === 0) {
+      return;
+    }
+
+    void showToast({
+      style: Toast.Style.Failure,
+      title: warnings.length === 1 ? "One source could not be read" : `${warnings.length} sources could not be read`,
+      message: warnings.slice(0, 3).join("\n"),
+    });
+  }, [warnings]);
 
   const baseProjects = useMemo(() => (data ? applyUsage(data.projects, usage) : []), [data, usage]);
   const projects = useMemo(() => rankProjects(baseProjects, query, usage), [baseProjects, query, usage]);
@@ -103,11 +121,14 @@ export default function ProjectLauncher() {
       </List.Section>
 
       <List.EmptyView
-        icon={sourcesEnabled ? Icon.MagnifyingGlass : Icon.CheckCircle}
+        icon={error ? Icon.Warning : sourcesEnabled ? Icon.MagnifyingGlass : Icon.CheckCircle}
         title={emptyTitle({ sourcesEnabled, error, query, warnings: data?.warnings })}
-        description={emptyDescription({ sourcesEnabled, query, warnings: data?.warnings })}
+        description={error ? error.message : emptyDescription({ sourcesEnabled, query, warnings: data?.warnings })}
         actions={
           <ActionPanel>
+            {error !== undefined && (
+              <Action title="Retry" icon={Icon.ArrowClockwise} shortcut={Shortcut.Refresh} onAction={revalidate} />
+            )}
             <Action title="Configure Sources" icon={Icon.Gear} onAction={openExtensionPreferences} />
           </ActionPanel>
         }
@@ -226,22 +247,36 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
   };
 
   const togglePin = async () => {
-    const next = await setProjectPinned(project.id, !isPinned);
+    let next: UsageStore;
+    try {
+      next = await setProjectPinned(project.id, !isPinned);
+    } catch (error) {
+      // The change never reached the disk, so confirming it would be a lie.
+      await showFailureToast(error, { title: isPinned ? "Could not unpin project" : "Could not pin project" });
+      return;
+    }
+
     onUsageChange(next);
     await showToast({ title: isPinned ? "Unpinned project" : "Pinned project" });
   };
 
   const removeFromSource = async (source: SourceDefinition) => {
+    // Edits another application's history and offers no undo: ask first.
+    const confirmed = await confirmAlert({
+      title: `Remove from ${source.label}?`,
+      message: `${project.name} is deleted from the recent list ${source.label} keeps. This cannot be undone.`,
+      primaryAction: { title: "Remove", style: Alert.ActionStyle.Destructive },
+    });
+    if (!confirmed) {
+      return;
+    }
+
     let outcome: RemoveOutcome | undefined;
     try {
       outcome = await source.remove?.(project);
     } catch (error) {
       // A locked database or a read-only file: report it instead of crashing.
-      await showToast({
-        style: Toast.Style.Failure,
-        title: `Failed to remove from ${source.label}`,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      await showFailureToast(error, { title: `Failed to remove from ${source.label}` });
       return;
     }
 

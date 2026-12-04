@@ -41,18 +41,27 @@ export async function loadUsage(): Promise<UsageStore> {
   return cached;
 }
 
-/** Records that a project was opened, keeping the opening history for frecency. */
+/**
+ * Records that a project was opened, keeping the opening history for frecency.
+ *
+ * Best-effort: a lost count is harmless and must not fail an opening that
+ * already happened, so a failed write is not reported.
+ */
 export async function recordProjectOpen(id: string, now = Date.now()): Promise<UsageStore> {
-  return updateStore((records) => {
-    const existing = records[id] ?? { count: 0, visits: [] };
-    records[id] = {
-      ...existing,
-      count: existing.count + 1,
-      visits: [...existing.visits, now].slice(-MAX_VISITS),
-    };
-  });
+  return updateStore(
+    (records) => {
+      const existing = records[id] ?? { count: 0, visits: [] };
+      records[id] = {
+        ...existing,
+        count: existing.count + 1,
+        visits: [...existing.visits, now].slice(-MAX_VISITS),
+      };
+    },
+    { bestEffort: true },
+  );
 }
 
+/** Pins or unpins a project. Rejects when the change could not be saved. */
 export async function setProjectPinned(id: string, pinned: boolean, now = Date.now()): Promise<UsageStore> {
   return updateStore((records) => {
     const existing = records[id];
@@ -69,20 +78,47 @@ export async function setProjectPinned(id: string, pinned: boolean, now = Date.n
   });
 }
 
-async function updateStore(mutate: (records: Record<string, UsageRecord>) => void): Promise<UsageStore> {
+async function updateStore(
+  mutate: (records: Record<string, UsageRecord>) => void,
+  { bestEffort = false }: { bestEffort?: boolean } = {},
+): Promise<UsageStore> {
   const store = await loadUsage();
+  const previous = store;
   const records = { ...store.records };
   mutate(records);
 
-  cached = { records: prune(records) };
-  persist(cached);
+  const next = { records: prune(records) };
+  cached = next;
+
+  try {
+    await persist(next);
+  } catch (error) {
+    // Nothing reached the disk, so the in-memory copy goes back to what is
+    // actually stored: the caller reports the failure against the real state.
+    if (cached === next) {
+      cached = previous;
+    }
+
+    if (!bestEffort) {
+      throw error;
+    }
+  }
 
   return cached;
 }
 
-function persist(store: UsageStore): void {
+/**
+ * Queues a write behind the previous one, so two quick actions cannot land out
+ * of order. The queue itself never rejects — one failed write must not block
+ * every later one — while the returned promise does, which is what lets each
+ * caller decide whether the failure is worth reporting.
+ */
+function persist(store: UsageStore): Promise<void> {
   const payload = JSON.stringify(store);
-  pendingWrite = pendingWrite.then(() => LocalStorage.setItem(STORAGE_KEY, payload)).catch(() => undefined);
+  const write = pendingWrite.then(() => LocalStorage.setItem(STORAGE_KEY, payload));
+  pendingWrite = write.catch(() => undefined);
+
+  return write;
 }
 
 function prune(records: Record<string, UsageRecord>): Record<string, UsageRecord> {

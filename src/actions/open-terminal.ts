@@ -1,4 +1,5 @@
 import { closeMainWindow, showToast, Toast, type Application } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { projectDirectory, type Project } from "../core/project";
 import { recordProjectOpen, type UsageStore } from "../core/usage";
 import { launchTerminal } from "../lib/terminal";
@@ -26,11 +27,7 @@ export async function openProjectInTerminal(project: Project, terminal?: Applica
   try {
     await launchTerminal(projectDirectory(project), terminal);
   } catch (error) {
-    await showToast({
-      style: Toast.Style.Failure,
-      title: "Could not open terminal",
-      message: error instanceof Error ? error.message : String(error),
-    });
+    await showFailureToast(error, { title: "Could not open terminal" });
     return undefined;
   }
 

@@ -1,4 +1,5 @@
 import { closeMainWindow, open, showToast, Toast, type Application } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { existsSync } from "fs";
 import type { Project } from "../core/project";
 import { projectDirectory } from "../core/project";
@@ -104,11 +105,7 @@ async function openPathInTerminal(directory: string, terminal?: Application): Pr
     await launchTerminal(directory, terminal);
     return true;
   } catch (error) {
-    await showToast({
-      style: Toast.Style.Failure,
-      title: "Could not open terminal",
-      message: error instanceof Error ? error.message : String(error),
-    });
+    await showFailureToast(error, { title: "Could not open terminal" });
     return false;
   }
 }
@@ -118,11 +115,7 @@ async function openPath(projectTarget: string, application?: Application): Promi
     await open(projectTarget, application);
     return true;
   } catch (error) {
-    await showToast({
-      style: Toast.Style.Failure,
-      title: "Could not open project",
-      message: error instanceof Error ? error.message : String(error),
-    });
+    await showFailureToast(error, { title: "Could not open project" });
     return false;
   }
 }
