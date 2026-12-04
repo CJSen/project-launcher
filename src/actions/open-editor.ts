@@ -1,7 +1,9 @@
 import { closeMainWindow, open, showToast, Toast, type Application } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
+import { spawn } from "child_process";
 import { existsSync } from "fs";
-import type { Project } from "../core/project";
+import path from "path";
+import type { Project, RemoteTarget } from "../core/project";
 import { projectDirectory } from "../core/project";
 import { recordProjectOpen, type UsageStore } from "../core/usage";
 import { sourceById, sourceForApplication } from "../sources";
@@ -14,16 +16,15 @@ import { launchTerminal } from "../lib/terminal";
  * `undefined` when nothing was opened.
  *
  * Local folders are handed to the app as a path; remote workspaces are reopened
- * through the editor's URL scheme (`vscode://vscode-remote/…`).
+ * through the editor's URL scheme (`vscode://vscode-remote/…`), or through the
+ * Winc CLI, which is the only way Winc accepts a remote target.
  */
 export async function openProjectInEditor(project: Project, editor?: Application): Promise<UsageStore | undefined> {
   if (!(await ensureProjectExists(project))) {
     return undefined;
   }
 
-  const opened = project.remote
-    ? await openPath(remoteTarget(project, editor), remoteApplication(editor))
-    : await openPath(project.path, editor);
+  const opened = project.remote ? await openRemoteWorkspace(project, editor) : await openPath(project.path, editor);
 
   if (!opened) {
     return undefined;
@@ -47,7 +48,7 @@ export async function openProjectInEditorAndTerminal(
 
   const openedInTerminal = project.remote ? false : await openPathInTerminal(projectDirectory(project), terminal);
   const openedInEditor = project.remote
-    ? await openPath(remoteTarget(project, editor), remoteApplication(editor))
+    ? await openRemoteWorkspace(project, editor)
     : await openPath(project.path, editor);
 
   if (!openedInTerminal && !openedInEditor) {
@@ -78,14 +79,96 @@ export async function ensureProjectExists(project: Project): Promise<boolean> {
 const FALLBACK_URL_SCHEME = "vscode";
 
 /**
+ * Reopens a remote workspace. Winc is the exception: it registers no URL scheme
+ * for remote work, so the target has to go through its CLI.
+ */
+async function openRemoteWorkspace(project: Project, editor?: Application): Promise<boolean> {
+  if (!project.remote) {
+    return false;
+  }
+
+  const source = sourceForApplication(editor) ?? sourceById(project.sources[0] ?? "");
+  if (source?.id === "winc") {
+    return openWincRemote(project.remote, editor);
+  }
+
+  return openPath(remoteTarget(project, editor), remoteApplication(editor));
+}
+
+/**
+ * `winc ssh://host/path` is the documented way to reopen a remote folder: the
+ * app hands the target to the instance that is already running.
+ */
+async function openWincRemote(remote: RemoteTarget, editor?: Application): Promise<boolean> {
+  const executable = wincExecutable(editor);
+  if (!executable) {
+    await showToast({
+      style: Toast.Style.Failure,
+      title: "Could not open remote project",
+      message: "The Winc application could not be found. Pick it as the editor in the extension settings.",
+    });
+    return false;
+  }
+
+  const target = sshTarget(remote);
+  const launched = await launch(executable, [target]);
+  if (!launched) {
+    await showToast({
+      style: Toast.Style.Failure,
+      title: "Could not open remote project",
+      message: `Could not run ${executable} with ${target}.`,
+    });
+  }
+
+  return launched;
+}
+
+/** Path of the Winc executable inside the app bundle; the app itself on Windows. */
+function wincExecutable(application?: Application): string | undefined {
+  const bundle = application?.path ?? (process.platform === "darwin" ? "/Applications/Winc.app" : undefined);
+  if (!bundle) {
+    return undefined;
+  }
+
+  const executable = process.platform === "darwin" ? path.join(bundle, "Contents", "MacOS", "winc") : bundle;
+  return existsSync(executable) ? executable : undefined;
+}
+
+/** `ssh-remote+host` and the remote path back into the `ssh://host/path` Winc expects. */
+function sshTarget(remote: RemoteTarget): string {
+  const host = remote.authority.startsWith("ssh-remote+")
+    ? remote.authority.slice("ssh-remote+".length)
+    : remote.authority;
+
+  return `ssh://${host}${remote.path}`;
+}
+
+/**
+ * Starts a process and resolves once it exists, without waiting for it to exit:
+ * Winc keeps running after the target has been handed over.
+ */
+function launch(executable: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn(executable, args, { detached: true, stdio: "ignore" });
+    child.once("error", () => resolve(false));
+    child.once("spawn", () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}
+
+/**
  * Remote workspaces can only be reopened by an editor that knows the remote
  * host, so prefer the build of the chosen app and fall back to the editor the
- * project was discovered in.
+ * project was discovered in. Winc has no remote URL scheme, so its scheme is
+ * never used to build one.
  */
 function remoteTarget(project: Project, editor?: Application): string {
+  const discovered = sourceById(project.sources[0] ?? "");
   const scheme =
     sourceForApplication(editor)?.app?.urlScheme ??
-    sourceById(project.sources[0] ?? "")?.app?.urlScheme ??
+    (discovered && discovered.id !== "winc" ? discovered.app?.urlScheme : undefined) ??
     FALLBACK_URL_SCHEME;
 
   return remoteUriForScheme(project.remote?.uri ?? "", scheme);

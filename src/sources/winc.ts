@@ -2,11 +2,26 @@ import { Color } from "@raycast/api";
 import { readFile, rename, writeFile } from "fs/promises";
 import { homedir } from "os";
 import path from "path";
-import { createProject, projectId, type Project } from "../core/project";
+import { createProject, projectId, remoteProjectId, type Project, type RemoteTarget } from "../core/project";
 import type { RemoveOutcome, SourceDefinition } from "./types";
 
 /** Guards against pathological histories; plenty for a launcher. */
 const MAX_ENTRIES = 200;
+
+/**
+ * A remote workspace is stored as a pseudo path:
+ * `/dev/null/winc-remote:<host><path on the remote machine>`. The host is the
+ * SSH config alias Winc connected to, so `/root` belongs to that machine and
+ * must not be resolved against the local disk.
+ */
+const REMOTE_ENTRY = /(?:^|\/)dev\/null\/winc-remote:([^/]+)(\/.*)?$/;
+
+interface WincEntry {
+  /** Local absolute path, or the path on the remote machine. */
+  path: string;
+  /** Set when the entry points at an SSH workspace. */
+  remote?: RemoteTarget;
+}
 
 /**
  * Winc is not a VS Code fork: it keeps its state in a single `state.json`, whose
@@ -23,13 +38,16 @@ export const wincSource: SourceDefinition<"winc"> = {
     const recent = await readRecentProjects();
 
     return {
-      projects: recent.map((projectPath, rank) =>
-        createProject({
-          path: projectPath,
+      projects: recent.map((entry, rank) => {
+        const parsed = parseEntry(entry);
+
+        return createProject({
+          path: parsed.path,
           source: "winc",
           rank,
-        }),
-      ),
+          remote: parsed.remote,
+        });
+      }),
     };
   },
   remove(project: Project): Promise<RemoveOutcome> {
@@ -118,7 +136,7 @@ async function removeRecentProject(targetId: string): Promise<RemoveOutcome> {
   }
 
   const recent: unknown[] = Array.isArray(state.recent) ? state.recent : [];
-  const remaining = recent.filter((entry) => typeof entry !== "string" || projectId(path.resolve(entry)) !== targetId);
+  const remaining = recent.filter((entry) => typeof entry !== "string" || entryId(entry) !== targetId);
   if (remaining.length === recent.length) {
     return "not-found";
   }
@@ -128,6 +146,49 @@ async function removeRecentProject(targetId: string): Promise<RemoveOutcome> {
   await rename(temporaryPath, statePath);
 
   return "removed";
+}
+
+/** Identity of a stored entry, matching `Project.id` so removal can find it. */
+function entryId(entry: string): string {
+  const parsed = parseEntry(entry);
+  return parsed.remote ? remoteProjectId(parsed.remote.uri) : projectId(path.resolve(parsed.path));
+}
+
+/**
+ * Reads one `recent` entry. Local folders are used as they are; a remote
+ * workspace is split into its SSH host and the path on that machine, and gets
+ * the same `vscode-remote://` URI the forks store, so both kinds of editors
+ * describe the same workspace with the same identity.
+ */
+function parseEntry(entry: string): WincEntry {
+  // Winc writes a pseudo path; a Windows remote may carry backslashes.
+  const match = entry.replace(/\\/g, "/").match(REMOTE_ENTRY);
+  if (!match) {
+    return { path: entry };
+  }
+
+  const host = match[1];
+  const remotePath = match[2] ?? "/";
+
+  return { path: remotePath, remote: remoteTarget(host, remotePath) };
+}
+
+function remoteTarget(host: string, remotePath: string): RemoteTarget {
+  const authority = `ssh-remote+${host}`;
+
+  return {
+    authority,
+    uri: `vscode-remote://${encodeURIComponent(authority)}${encodePath(remotePath)}`,
+    path: remotePath,
+  };
+}
+
+/** Percent-encodes every segment, keeping the separators intact. */
+function encodePath(remotePath: string): string {
+  return remotePath
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
