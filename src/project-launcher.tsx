@@ -13,7 +13,7 @@ import {
   type Application,
 } from "@raycast/api";
 import { showFailureToast, usePromise } from "@raycast/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { openProjectInEditor, openProjectInEditorAndTerminal } from "./actions/open-editor";
 import { openProjectInTerminal } from "./actions/open-terminal";
 import { revealProjectInFinder } from "./actions/reveal-finder";
@@ -29,6 +29,16 @@ import { Shortcut } from "./lib/shortcuts";
 const EMPTY_USAGE: UsageStore = { records: {} };
 
 const IS_WINDOWS = process.platform === "win32";
+
+/**
+ * Rows handed to the native list per page. Raycast builds one native row per
+ * `List.Item` and that cost is per item — measured at ~4ms each, so 906 rows
+ * took 2-3s to appear while 411 appeared instantly. The list is therefore paged
+ * (`List`'s own `pagination`): the first page paints fast and the next one is
+ * added when the user scrolls to the end. Ranking still runs over every
+ * project, so typing searches the whole index, never just the loaded page.
+ */
+const MAX_BROWSE_ROWS = 100;
 
 export default function ProjectLauncher() {
   const preferences = getPreferenceValues<ExtensionPreferences>();
@@ -47,6 +57,8 @@ export default function ProjectLauncher() {
 
   const [usage, setUsage] = useState<UsageStore>(EMPTY_USAGE);
   const [query, setQuery] = useState("");
+  // Grows by one page each time the user scrolls to the bottom of the list.
+  const [browseLimit, setBrowseLimit] = useState(MAX_BROWSE_ROWS);
 
   useEffect(() => {
     if (data) {
@@ -75,6 +87,17 @@ export default function ProjectLauncher() {
 
   const pinnedProjects = projects.filter((project) => project.pinnedAt !== undefined);
   const recentProjects = projects.filter((project) => project.pinnedAt === undefined);
+  // A query states an intent and usually matches few rows, so only the idle
+  // browse view is paged — the full index stays searchable.
+  const visibleProjects = query ? recentProjects : recentProjects.slice(0, browseLimit);
+  const hasMore = query === "" && browseLimit < recentProjects.length;
+  const loadMore = useCallback(() => setBrowseLimit((current) => current + MAX_BROWSE_ROWS), []);
+  // Stable identity: a fresh pagination object on every render would make
+  // Raycast re-register the scroll handler on each commit.
+  const pagination = useMemo(
+    () => (query === "" ? { pageSize: MAX_BROWSE_ROWS, hasMore, onLoadMore: loadMore } : undefined),
+    [query, hasMore, loadMore],
+  );
   const sourcesEnabled = hasEnabledSource(preferences);
   const directories = scanDirectories(preferences);
 
@@ -90,6 +113,7 @@ export default function ProjectLauncher() {
       isLoading={isLoading}
       filtering={false}
       throttle
+      pagination={pagination}
       onSearchTextChange={setQuery}
       searchBarPlaceholder="Search projects by name or path"
       navigationTitle="Project Launcher"
@@ -108,8 +132,8 @@ export default function ProjectLauncher() {
         </List.Section>
       )}
 
-      <List.Section title="Projects" subtitle={query ? undefined : `${recentProjects.length} projects`}>
-        {recentProjects.map((project) => (
+      <List.Section title="Projects" subtitle={query ? undefined : sectionSubtitle(recentProjects.length, hasMore)}>
+        {visibleProjects.map((project) => (
           <ProjectItem
             key={project.id}
             project={project}
@@ -443,6 +467,11 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
 
 function appName(application: Application | undefined, fallback: string): string {
   return application?.name ?? fallback;
+}
+
+/** Says how many rows are held back, so the cap never looks like a missing project. */
+function sectionSubtitle(total: number, hasMore: boolean): string {
+  return hasMore ? `${total} projects · scroll for more` : `${total} projects`;
 }
 
 function projectIcon(project: Project) {
