@@ -10,17 +10,22 @@ const YEAR = 31_536_000_000;
 const SEPARATORS = "/\\_-. @:";
 
 /**
- * Weight of a single opening, decaying with age. This is the frecency idea used
- * by Quick Open Project: a project opened five times yesterday outranks a
- * project opened once last month.
+ * Weight of a single opening, halved at every step further into the past: an
+ * opening from last month is worth an eighth of one from the last hour. Frecency
+ * only ranks projects against each other, so the shape of the curve is what
+ * matters — a flat one lets a year of history bury whatever is used right now.
+ *
+ * The two oldest tiers drop faster than 0.5 per step on purpose: plain halving
+ * leaves month and year only 2x apart, which flattens the difference between
+ * "used this month" and "used last year" that the tiers are there to express.
  */
 function visitWeight(age: number): number {
   if (age < HOUR) return 100;
-  if (age < DAY) return 70;
-  if (age < WEEK) return 50;
-  if (age < MONTH) return 30;
-  if (age < YEAR) return 10;
-  return 5;
+  if (age < DAY) return 50;
+  if (age < WEEK) return 25;
+  if (age < MONTH) return 12;
+  if (age < YEAR) return 3;
+  return 1;
 }
 
 export function frecencyScore(record: UsageRecord | undefined, now: number): number {
@@ -46,6 +51,49 @@ function activityScore(project: Project, usage: UsageStore, now: number): number
   return frecencyScore(usage.records[project.id], now) + recencyBoost(project.rank);
 }
 
+/**
+ * How long the most recent opening keeps the first slot. Frecency cannot express
+ * this case: one opening is worth 100, while a project opened for months carries
+ * thousands, so the project the user just opened and accidentally closed sinks
+ * below its own history. The editor's recency rank does not help either, since
+ * an opening done from here does not reach its storage right away.
+ *
+ * A week is generous enough for "the project from the last session" and still
+ * lets the slot fall back to frecency once the launcher has not been used for a
+ * while, instead of parking a month-old entry on top forever.
+ */
+const JUST_OPENED_WINDOW = 7 * 24 * 60 * 60_000;
+
+function lastOpenedAt(project: Project, usage: UsageStore): number {
+  const visits = usage.records[project.id]?.visits;
+  const lastVisit = visits?.[visits.length - 1];
+
+  return Math.max(project.lastOpenedAt ?? 0, lastVisit ?? 0);
+}
+
+/**
+ * The timestamp the first slot belongs to: the latest opening still inside the
+ * window. Only that one qualifies, so the slot moves on as soon as another
+ * project is opened — it never accumulates a block of "recently touched" rows.
+ * Missing projects are skipped: a deleted folder must not hold the top row.
+ */
+function latestOpening(projects: Project[], usage: UsageStore, now: number): number {
+  let latest = 0;
+
+  for (const project of projects) {
+    if (project.missing) {
+      continue;
+    }
+
+    const lastOpened = lastOpenedAt(project, usage);
+    if (lastOpened > latest && now - lastOpened <= JUST_OPENED_WINDOW) {
+      latest = lastOpened;
+    }
+  }
+
+  return latest;
+}
+
 /** Copies usage information onto the projects and marks the pinned ones. */
 export function applyUsage(projects: Project[], usage: UsageStore): Project[] {
   return projects.map((project) => {
@@ -69,16 +117,21 @@ export function applyUsage(projects: Project[], usage: UsageStore): Project[] {
 }
 
 /**
- * Orders projects: pinned first, then by the requested query, then by activity.
- * Projects that do not match the query are dropped.
+ * Orders projects: pinned first, then the one opened last while browsing, then
+ * by the requested query, then by activity. Projects that do not match the query
+ * are dropped.
  */
 export function rankProjects(projects: Project[], query: string, usage: UsageStore, now = Date.now()): Project[] {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+  // Browsing only: a query states an intent of its own, and match quality wins.
+  const latest = tokens.length === 0 ? latestOpening(projects, usage, now) : 0;
 
   const scored = projects.map((project) => ({
     project,
     relevance: tokens.length === 0 ? 0 : relevanceScore(project, tokens),
     activity: activityScore(project, usage, now),
+    justOpened: latest > 0 && !project.missing && lastOpenedAt(project, usage) === latest ? latest : 0,
   }));
 
   const matching = tokens.length === 0 ? scored : scored.filter((entry) => entry.relevance > 0);
@@ -93,6 +146,17 @@ export function rankProjects(projects: Project[], query: string, usage: UsageSto
 
       if (pinnedA && pinnedB) {
         return (a.project.pinnedAt ?? 0) - (b.project.pinnedAt ?? 0) || a.project.name.localeCompare(b.project.name);
+      }
+
+      // Browsing: the last project opened takes the first slot, right below the
+      // pinned block. A query is left alone — there the user is stating an intent
+      // and match quality has to win.
+      if (a.justOpened !== b.justOpened) {
+        return b.justOpened - a.justOpened;
+      }
+
+      if (a.justOpened > 0) {
+        return a.project.name.localeCompare(b.project.name);
       }
 
       const scoreA = a.relevance + a.activity * 0.35;
