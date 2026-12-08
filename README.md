@@ -69,10 +69,11 @@ score = frecency(own openings) + 120 / (1 + rank / 3)
 | Copy remote URI (remote projects) | `⌘ ⇧ U`  |
 | Pin / unpin                       | `⌘ ⇧ P`  |
 | Refresh                           | `⌘ R`    |
+| Remove from Recent Projects…      | `⌘ ⌫`    |
 
 The shortcuts follow Quick Open Project, so muscle memory carries over. On Windows each one uses `Ctrl` where the table shows `⌘` (`⌘ ⇧ C` → `Ctrl + Shift + C`).
 
-_Remove from &lt;editor&gt;_ has no fixed entry in this table: it is generated once per source that can write its history. It borrows `Keyboard.Shortcut.Common.Remove` only when exactly one source on the selected project is removable — with two or more the action panel shows one item per editor and no shortcut, so there is no ambiguity about which history gets edited.
+_Remove from Recent Projects…_ opens a submenu rather than acting directly: one row per source that can write its history (VS Code, Cursor, Windsurf, VSCodium, Winc), then _Remove from All Editors_ in its own section. Pick a source with ↑↓ — or type to filter — and press ↵; a destructive confirmation then asks once more before the history is edited. _Remove from All Editors_ asks once and then edits every list in turn, and stays available even when a single editor holds the project.
 
 ## Preferences
 

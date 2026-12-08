@@ -32,5 +32,13 @@ export const Shortcut = {
   Pin: platformShortcut("p", ["cmd", "shift"]),
   // The common shortcuts already ship platform-specific bindings.
   Refresh: Keyboard.Shortcut.Common.Refresh,
-  Remove: Keyboard.Shortcut.Common.Remove,
+  /**
+   * macOS uses the system-wide "move to Trash" gesture (⌘⌫). Windows has no
+   * such convention and its ⌘⌫ equivalent (Ctrl+Backspace) only deletes a word
+   * in text fields, so the delete key proper is used there instead.
+   */
+  Remove: {
+    macOS: { key: "delete", modifiers: ["cmd"] },
+    Windows: { key: "backspace", modifiers: ["ctrl"] },
+  },
 } satisfies Record<string, Keyboard.Shortcut>;

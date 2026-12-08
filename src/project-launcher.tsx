@@ -328,6 +328,74 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
     });
   };
 
+  const removeFromAll = async () => {
+    const labels = removableSources.map((source) => source.label);
+
+    // One confirmation for the whole batch: asking once per source would turn a
+    // single intent into a chain of dialogs.
+    const confirmed = await confirmAlert({
+      title: "Remove from All Editors?",
+      message: `${project.name} is deleted from ${
+        labels.length > 1 ? "the recent lists of " : "the recent list of "
+      }${joinLabels(labels)}. This cannot be undone.`,
+      primaryAction: { title: "Remove", style: Alert.ActionStyle.Destructive },
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    // Sequential on purpose: builds of the same editor can share one state
+    // database, so parallel writes would only contend for the same lock.
+    const removed: string[] = [];
+    const failed: string[] = [];
+
+    for (const source of removableSources) {
+      try {
+        const outcome = await source.remove?.(project);
+        (outcome === "removed" ? removed : failed).push(source.label);
+      } catch {
+        // A locked database or a read-only file affects that source only.
+        failed.push(source.label);
+      }
+    }
+
+    if (removed.length === 0) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Could Not Remove from Any Editor",
+        message: `${joinLabels(failed)} no longer list this project, or their history is read-only.`,
+      });
+      return;
+    }
+
+    // Sources that cannot write their history keep the row alive: name them so
+    // the removal does not look like it silently failed.
+    const stillListed = project.sources
+      .filter((id) => !removableSources.some((source) => source.id === id))
+      .map((id) => SOURCE_LABELS[id]);
+
+    if (failed.length > 0) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: `Removed from ${removed.length} of ${labels.length} Editors`,
+        message: `${joinLabels(failed)} could not be edited.`,
+      });
+    } else {
+      const syncHint =
+        removed.length > 1
+          ? "Restart the editors to sync their own lists."
+          : "Restart the editor to sync its own list.";
+
+      await showToast({
+        style: Toast.Style.Success,
+        title: `Removed from ${joinLabels(removed)}`,
+        message: stillListed.length > 0 ? `Still listed by ${joinLabels(stillListed)}. ${syncHint}` : syncHint,
+      });
+    }
+
+    onRefresh();
+  };
+
   // The editor's own app icon; a coloured tag when the app is not installed.
   const accessories: List.Item.Accessory[] = [];
 
@@ -446,18 +514,31 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
           </ActionPanel.Section>
 
           {removableSources.length > 0 && (
-            <ActionPanel.Section title="Remove from Recent Projects">
+            // One key, one list. A project known by several editors has several
+            // histories to edit, so the choice is made in a submenu instead of
+            // binding a shortcut per source — ⌘⌫ always opens the same list and
+            // the source is picked explicitly before anything is written.
+            <ActionPanel.Submenu title="Remove from Recent Projects" icon={Icon.Trash} shortcut={Shortcut.Remove}>
               {removableSources.map((source) => (
                 <Action
                   key={source.id}
                   title={`Remove from ${source.label}`}
                   icon={Icon.Trash}
                   style={Action.Style.Destructive}
-                  shortcut={removableSources.length === 1 ? Shortcut.Remove : undefined}
                   onAction={() => removeFromSource(source)}
                 />
               ))}
-            </ActionPanel.Section>
+              {/* Always offered, even with one source: the menu stays the same
+                  shape however many editors happen to know the project. */}
+              <ActionPanel.Section title="All Editors">
+                <Action
+                  title="Remove from All Editors"
+                  icon={Icon.Trash}
+                  style={Action.Style.Destructive}
+                  onAction={removeFromAll}
+                />
+              </ActionPanel.Section>
+            </ActionPanel.Submenu>
           )}
         </ActionPanel>
       }
@@ -467,6 +548,15 @@ function ProjectItem({ project, preferences, onUsageChange, onRefresh }: Project
 
 function appName(application: Application | undefined, fallback: string): string {
   return application?.name ?? fallback;
+}
+
+/** `A`, `A and B`, `A, B and C` — reads as a sentence inside toasts and alerts. */
+function joinLabels(labels: string[]): string {
+  if (labels.length <= 1) {
+    return labels[0] ?? "";
+  }
+
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 }
 
 /** Says how many rows are held back, so the cap never looks like a missing project. */
