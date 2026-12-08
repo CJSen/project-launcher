@@ -1,6 +1,5 @@
 import type { Color } from "@raycast/api";
 import type { Project } from "../core/project";
-import type { ExtensionPreferences } from "../lib/preferences";
 
 /** Everything a source may need from the environment while loading. */
 export interface SourceContext {
@@ -42,9 +41,9 @@ export interface SourceDefinition<Id extends string = string> {
    */
   icon?: string;
   /** Preference checkbox that switches this source on; omit to always run it. */
-  preferenceKey?: string;
+  preferenceKey?: Extract<keyof Preferences, string>;
   /** Custom enabled check, for sources that depend on another preference. */
-  isEnabled?(preferences: ExtensionPreferences): boolean;
+  isEnabled?(preferences: Preferences): boolean;
   /** Editor identity, used to reopen remote workspaces in the right build. */
   app?: {
     name: string;

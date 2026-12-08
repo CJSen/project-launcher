@@ -13,7 +13,7 @@ export interface VscodeFamilyOptions<Id extends string> {
   icon: string;
   color: Color;
   /** Preference checkbox, mirroring the entry in `package.json`. */
-  preferenceKey: string;
+  preferenceKey: Extract<keyof Preferences, string>;
   /** `product.nameShort` of the build: its folder under Application Support. */
   storageFolder: string;
   bundleId: string;

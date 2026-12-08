@@ -4,7 +4,6 @@ import { Color } from "@raycast/api";
 import { homedir } from "os";
 import path from "path";
 import { createProject, type Project, type ProjectKind } from "../core/project";
-import type { ExtensionPreferences } from "../lib/preferences";
 import { parseScanDirectories } from "../lib/scan-directories";
 import type { SourceDefinition, SourceLoadResult } from "./types";
 
@@ -50,7 +49,7 @@ export const filesystemSource: SourceDefinition<"filesystem"> = {
   label: "Scan",
   color: Color.SecondaryText,
   icon: "folder.png",
-  isEnabled: (preferences: ExtensionPreferences) => parseScanDirectories(preferences.scanDirectories).length > 0,
+  isEnabled: (preferences: Preferences) => parseScanDirectories(preferences.scanDirectories).length > 0,
   load: (context) => getFilesystemProjects(context.scanDirectories),
 };
 

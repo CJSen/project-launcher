@@ -23,7 +23,7 @@ import { applyUsage, rankProjects } from "./core/ranking";
 import { setProjectPinned, type UsageStore } from "./core/usage";
 import { SOURCE_COLORS, SOURCE_ICONS, SOURCE_LABELS, SOURCES, sourceById } from "./sources";
 import type { RemoveOutcome, SourceDefinition } from "./sources/types";
-import { enabledSources, hasEnabledSource, scanDirectories, type ExtensionPreferences } from "./lib/preferences";
+import { enabledSources, hasEnabledSource, scanDirectories } from "./lib/preferences";
 import { Shortcut } from "./lib/shortcuts";
 
 const EMPTY_USAGE: UsageStore = { records: {} };
@@ -41,10 +41,10 @@ const IS_WINDOWS = process.platform === "win32";
 const MAX_BROWSE_ROWS = 100;
 
 export default function ProjectLauncher() {
-  const preferences = getPreferenceValues<ExtensionPreferences>();
+  const preferences = getPreferenceValues<Preferences>();
 
   const { data, isLoading, revalidate, error } = usePromise(async () => {
-    const current = getPreferenceValues<ExtensionPreferences>();
+    const current = getPreferenceValues<Preferences>();
     if (!hasEnabledSource(current)) {
       return undefined;
     }
@@ -116,7 +116,6 @@ export default function ProjectLauncher() {
       pagination={pagination}
       onSearchTextChange={setQuery}
       searchBarPlaceholder="Search projects by name or path"
-      navigationTitle="Project Launcher"
     >
       {pinnedProjects.length > 0 && (
         <List.Section title="Pinned">
@@ -167,7 +166,7 @@ export default function ProjectLauncher() {
  * here with its current value. Raycast exposes no API to write preferences from
  * a command, so each row opens the extension settings.
  */
-function SetupGuide({ preferences }: { preferences: ExtensionPreferences }) {
+function SetupGuide({ preferences }: { preferences: Preferences }) {
   const enabled = new Set(enabledSources(preferences));
   const directories = scanDirectories(preferences);
 
@@ -178,11 +177,7 @@ function SetupGuide({ preferences }: { preferences: ExtensionPreferences }) {
   );
 
   return (
-    <List
-      filtering={false}
-      navigationTitle="Set Up Project Launcher"
-      searchBarPlaceholder="Every option lives in the extension settings — press ↵ on a row"
-    >
+    <List filtering={false} searchBarPlaceholder="Every option lives in the extension settings — press ↵ on a row">
       <List.Section title="Sources" subtitle="Turn on at least one, or add a directory below">
         {SOURCES.map((source) => {
           const isOn = enabled.has(source.id);
@@ -246,7 +241,7 @@ function subtitleForEnabledSource(id: (typeof SOURCES)[number]["id"]): string {
 
 interface ProjectItemProps {
   project: Project;
-  preferences: ExtensionPreferences;
+  preferences: Preferences;
   onUsageChange: (usage: UsageStore) => void;
   onRefresh: () => void;
 }

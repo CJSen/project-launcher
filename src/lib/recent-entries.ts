@@ -1,13 +1,10 @@
-import { execFile } from "child_process";
 import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { promisify } from "util";
+import { executeSQL } from "@raycast/utils";
 import { projectId, remoteProjectId, type ProjectKind, type RemoteTarget } from "../core/project";
 import type { RemoveOutcome } from "../sources/types";
-
-const execFileAsync = promisify(execFile);
 
 /** A project path found in an editor's history, ordered by recency. */
 export interface RecentEntry {
@@ -237,11 +234,12 @@ async function loadSqlite(): Promise<SqliteConstructor | undefined> {
 }
 
 /**
- * The `sqlite3` CLI only ships with macOS. Windows reads through `node:sqlite`,
- * which Raycast ships; when it is unavailable there is nothing to fall back to,
- * so the failure is reported instead of looking like an empty history.
+ * The `sqlite3` CLI only ships with macOS, where the shared `executeSQL` helper
+ * uses it as a second reader. Windows reads through `node:sqlite`, which Raycast
+ * ships; when that is unavailable there is nothing to fall back to, so the
+ * failure is reported instead of looking like an empty history.
  */
-const SQLITE_CLI_SUPPORTED = process.platform !== "win32";
+const CAN_FALL_BACK_TO_SQLITE_CLI = process.platform !== "win32";
 
 async function queryDatabase(databasePath: string, query: string): Promise<DatabaseRow[]> {
   const DatabaseSync = await loadSqlite();
@@ -261,18 +259,20 @@ async function queryDatabase(databasePath: string, query: string): Promise<Datab
     }
   }
 
-  if (!SQLITE_CLI_SUPPORTED) {
+  if (!CAN_FALL_BACK_TO_SQLITE_CLI) {
     throw new Error(
       `Cannot read the editor's state database: ${errorMessage(moduleError ?? "node:sqlite is unavailable")}`,
     );
   }
 
   try {
-    const { stdout } = await execFileAsync("sqlite3", ["-json", databasePath, query]);
-    const parsed: unknown = JSON.parse(stdout.trim() || "[]");
-    return Array.isArray(parsed) ? (parsed as DatabaseRow[]) : [];
+    return await executeSQL<DatabaseRow>(databasePath, query);
   } catch (error) {
-    throw new Error(`Cannot read the editor's state database: ${errorMessage(error)}`);
+    throw new Error(
+      `Cannot read the editor's state database: ${errorMessage(error)}${
+        moduleError ? ` (node:sqlite: ${errorMessage(moduleError)})` : ""
+      }`,
+    );
   }
 }
 
@@ -284,6 +284,9 @@ async function queryDatabase(databasePath: string, query: string): Promise<Datab
  * list to save, or `undefined` when there is nothing to write. The database is
  * locked for the read *and* the write, so a list the editor appended to in
  * between is not silently overwritten with an older copy.
+ *
+ * `node:sqlite` is required here: the `sqlite3` CLI cannot hold a transaction
+ * open across a read, which is exactly the guarantee this function exists for.
  */
 async function writeStoredEntries(
   databasePath: string,
@@ -293,30 +296,9 @@ async function writeStoredEntries(
   const DatabaseSync = await loadSqlite();
 
   if (!DatabaseSync) {
-    if (!SQLITE_CLI_SUPPORTED) {
-      throw new Error(
-        "Writing the editor's state database requires node:sqlite, which this Raycast build does not provide.",
-      );
-    }
-
-    // The CLI cannot hold a session open across the read, so the value is read
-    // first and written back in one transaction. `sqlite3` is not available on
-    // Windows anyway, where this branch never runs.
-    const payload = await readStoredPayload(databasePath, storageKey);
-    const next = mutate(storedEntriesOf(payload));
-    if (!next) {
-      return false;
-    }
-
-    const value = JSON.stringify({ ...payload, entries: next }).replace(/'/g, "''");
-    // `-bail` stops at the first failing statement, so a locked database cannot
-    // let the INSERT through in autocommit mode after BEGIN failed.
-    await execFileAsync("sqlite3", [
-      "-bail",
-      databasePath,
-      `BEGIN IMMEDIATE; INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('${storageKey}', '${value}'); COMMIT;`,
-    ]);
-    return true;
+    throw new Error(
+      "Writing the editor's state database requires node:sqlite, which this Raycast build does not provide.",
+    );
   }
 
   const database = new DatabaseSync(databasePath);
@@ -376,11 +358,6 @@ function storedPayloadOf(raw: string | undefined): Record<string, unknown> {
 
 function storedEntriesOf(payload: Record<string, unknown>): StoredEntry[] {
   return Array.isArray(payload.entries) ? (payload.entries.filter(isStoredEntry) as StoredEntry[]) : [];
-}
-
-async function readStoredPayload(databasePath: string, storageKey: RecentStorageKey): Promise<Record<string, unknown>> {
-  const rows = await queryDatabase(databasePath, `SELECT key, value FROM ItemTable WHERE key = '${storageKey}'`);
-  return storedPayloadOf(rows[0]?.value);
 }
 
 /** Parsed `entries` array, or `undefined` when the value holds no usable list. */

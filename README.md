@@ -36,7 +36,7 @@ Raycast itself ships for macOS and Windows only, which is what `platforms` decla
 
 The VS Code family stores the same information in three different places, depending on the build:
 
-1. **`globalStorage/state.vscdb`** — table `ItemTable`, keys `recently.opened` (current builds) or `history.recentlyOpenedPathsList` (older builds). Entries are ordered, most recent first. Read through `node:sqlite`, with a `sqlite3` CLI fallback.
+1. **`globalStorage/state.vscdb`** — table `ItemTable`, keys `recently.opened` (current builds) or `history.recentlyOpenedPathsList` (older builds). Entries are ordered, most recent first. Read through `node:sqlite`, falling back to Raycast's shared `executeSQL` helper, which reads with the `sqlite3` CLI on macOS.
 2. **`~/<sharedDataFolder>/sharedStorage/state.vscdb`** — builds that enabled shared data (`product.json` → `sharedDataFolderName`; VS Code uses `.vscode-shared`) keep the list here and leave the `globalStorage` copy stale. Checked **first**, same `ItemTable` layout. The folder name is derived from `storageFolder`, so a new fork needs no configuration.
 3. **`globalStorage/storage.json`** — used when no database has the key (this is what VS Code 1.9x does). The list is implied by `profileAssociations.workspaces` (appended in opening order, so the last key is the most recent) and by `backupWorkspaces` (windows that are currently open).
 
@@ -48,11 +48,13 @@ Sources only expose **ordering**, not timestamps. That is why the list is ranked
 
 ## Ranking
 
+Pinned projects come first, then the project you opened last (for one week, while browsing with an empty search), then search matches ordered by:
+
 ```
-score = frecency(own openings) + 120 / (1 + rank / 3)
+score = match quality + 0.35 × (frecency + 120 / (1 + rank / 3))
 ```
 
-`frecency` sums the weight of every recorded opening — 100 within the hour, 70 within a day, 50 within a week, 30 within a month, 10 within a year — plus a small bonus for the total number of openings. During a search, the match score dominates and frecency acts as a tie-breaker, so a well-matching project you use every day still beats an equally matching project you never open.
+`frecency` sums the weight of every recorded opening — 100 within the hour, 50 within a day, 25 within a week, 12 within a month, 3 within a year, 1 older — plus a small bonus for the total number of openings. The `rank / 3` term is the editor's own recency order converted into a bonus. Match quality dominates during a search: a project you use every day still needs to match the query to appear, while two equally good matches are separated by how recently and how often you opened them.
 
 ## Shortcuts
 
@@ -81,221 +83,12 @@ _Remove from Recent Projects…_ opens a submenu rather than acting directly: on
 - **Directories to scan**: comma separated, `~` is expanded. Scanning is always on; it takes part in discovery as soon as this field is filled. A directory is indexed one level deep, folders and loose files alike; folders containing `.git`, `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml` and friends are tagged with their stack. For a single file, the terminal and _Open in editor + terminal_ actions work in the containing folder.
 - **Default editor** (`⌘E`), **Alternate editor** (`⌘⇧E`), **Terminal** (`⌘T`): any application. Picking `Visual Studio Code`, `Cursor`, … decides what "Open in editor" launches, independently of where the project was discovered.
 
-## Project layout
-
-```
-src/
-├── project-launcher.tsx     # the command: list, sections, action panel
-├── core/
-│   ├── project.ts           # unified Project model, path identity
-│   ├── discovery.ts         # runs every enabled source in parallel
-│   ├── deduplication.ts     # merges projects sharing a path
-│   ├── ranking.ts           # frecency, fuzzy scoring, ordering
-│   └── usage.ts             # local opening history + pins
-├── sources/
-│   ├── index.ts             # the registry — SOURCES decides what exists
-│   ├── types.ts             # the SourceDefinition contract
-│   ├── vscode-family.ts     # history → projects, shared by the VS Code forks
-│   ├── vscode.ts
-│   ├── cursor.ts
-│   ├── windsurf.ts
-│   ├── vscodium.ts
-│   ├── winc.ts              # state.json reader/writer (not a VS Code fork)
-│   └── filesystem.ts        # directory scanning + stack detection
-├── actions/
-│   ├── open-editor.ts
-│   ├── open-terminal.ts
-│   └── reveal-finder.ts
-└── lib/
-    ├── editor-paths.ts      # globalStorage + shared data locations, URI schemes
-    ├── recent-entries.ts    # recent list readers and writers
-    ├── scan-directories.ts  # parsing of the "Directories to Scan" field
-    └── preferences.ts       # typed access to the preferences
-```
-
-### Adding a source
-
-A source carries its own identity, badge, preference key and loader, so adding  
-an editor is **one new file, one line in `SOURCES`, and one checkbox** — plus a  
-badge icon in `assets/`. Everything else — `SourceId`, badge order, labels,  
-colours, icons, preference wiring — is derived from the `SOURCES` array in  
-`sources/index.ts`.
-
-Removal is part of the same contract but **optional**: write it inside the same  
-source file (no extra file, no registry entry), or leave it out and the editor  
-simply has no _Remove from …_ action.
-
-#### 1. Write the source file
-
-**VS Code and its forks** share one history format, so they only declare their  
-identity. Copy `sources/cursor.ts` and change the values:
-
-```ts
-import { Color } from "@raycast/api";
-import { vscodeFamilySource } from "./vscode-family";
-
-export const traeSource = vscodeFamilySource({
-  id: "trae", // stable and lowercase; becomes part of SourceId
-  label: "Trae", // badge label, reused as app.name by the factory
-  icon: "trae.png", // bundled as assets/trae.png
-  color: Color.Orange, // badge colour when no icon is available
-  preferenceKey: "sourceTrae", // must equal the checkbox name in package.json
-  storageFolder: "Trae", // folder under Application Support
-  bundleId: "com.trae.app", // maps the ⌘E target back to this build
-  urlScheme: "trae", // reopens remote workspaces in the right build
-});
-```
-
-Removal comes for free here: the factory deletes from the same `storageFolder`,
-and from its shared data directory when one exists. Nothing else to write.
-
-Read these off the machine instead of guessing:
-
-| Field           | Where it comes from                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| `storageFolder` | `ls ~/Library/Application\ Support` — it is the build's `product.nameShort`: `Code`, `Cursor`, `VSCodium` |
-| `bundleId`      | `plutil -p /Applications/Trae.app/Contents/Info.plist \| grep CFBundleIdentifier`                         |
-| `urlScheme`     | same plist, key `CFBundleURLSchemes`                                                                      |
-| `icon`          | see [Icons](#icons)                                                                                       |
-
-**Editors with their own storage format** (Zed's SQLite database, JetBrains'  
-XML, Sublime's session file) implement `SourceDefinition` directly and parse  
-inside `load()`. `sources/winc.ts` is the full reference — the shape is:
-
-```ts
-export const zedSource: SourceDefinition<"zed"> = {
-  id: "zed",
-  label: "Zed",
-  icon: "zed.png",
-  color: Color.Blue,
-  preferenceKey: "sourceZed",
-  app: { name: "Zed", bundleId: "dev.zed.Zed", urlScheme: "zed" },
-  async load() {
-    const entries = await readZedDatabase(); // your parser
-    return {
-      projects: entries.map((entry, rank) => createProject({ path: entry.path, source: "zed", rank })),
-    };
-  },
-};
-```
-
-`load()` returns `{ projects, warnings? }`. Build every project through  
-`createProject()` — it resolves the path, derives the name and `kind`, and  
-computes the de-duplication id. Do not assemble a `Project` by hand.
-
-#### 1b. Removal (optional)
-
-`remove?(project): Promise<RemoveOutcome>` is optional, and leaving it out is
-meaningful: a source without it never gets a _Remove from …_ action. That is how
-the scan source stays read-only — it has no history to delete.
-
-A source with its own format returns one of three outcomes instead of throwing
-(`Project` comes from `core/project`, `RemoveOutcome` from `sources/types`):
-
-```ts
-async remove(project: Project): Promise<RemoveOutcome> {
-  const state = await readState(); // re-read: never act on a cached list
-  const remaining = state.recent.filter((entry) => projectId(entry) !== project.id);
-
-  if (remaining.length === state.recent.length) {
-    return "not-found"; // already gone, nothing written
-  }
-
-  await writeState({ ...state, recent: remaining });
-  return "removed";
-}
-```
-
-| Outcome       | Meaning                                                                  |
-| ------------- | ------------------------------------------------------------------------ |
-| `removed`     | The entry was deleted; the list is refreshed and the row disappears.     |
-| `not-found`   | The source no longer lists the project; nothing changed.                 |
-| `unsupported` | The storage cannot be written (derived or read-only): message, no write. |
-
-Three rules, each of them load-bearing:
-
-- **Re-read before writing.** The editor owns the file, and the copy `load()`
-  saw may be minutes old. Locate the entry on disk, then write.
-- **Write only your own key.** `state.json` is the editor's entire state: read
-  the object, replace `recent`, write it back — never
-  `JSON.stringify({ recent })`, which would erase every other setting. Same idea
-  in `state.vscdb`: replace `entries` inside the existing JSON value.
-- **Match the stored URI, not a rebuilt path.** Paths are lossy (`/tmp` vs
-  `/private/tmp`, symlinks, case). `RecentEntry.storedUri` exists so removal can
-  point at the exact row the editor wrote.
-
-A removal that cannot be completed must throw — the command turns it into a
-failure toast — while "nothing to remove" is a return value, not an error.
-
-#### 2. Register it
-
-```ts
-// src/sources/index.ts
-import { traeSource } from "./trae";
-
-export const SOURCES = [
-  vscodeSource,
-  cursorSource,
-  windsurfSource,
-  vscodiumSource,
-  wincSource,
-  traeSource,
-  filesystemSource,
-] as const;
-```
-
-Position in this array is **badge precedence**: a folder opened in three  
-editors shows its badges in this order. It is not recency — sources report  
-order, never timestamps.
-
-#### 3. Declare the checkbox
-
-```json
-{
-  "name": "sourceTrae",
-  "type": "checkbox",
-  "label": "Trae Recent Projects",
-  "required": false,
-  "default": false,
-  "description": "Read the recently opened projects of Trae."
-}
-```
-
-`name` must be **exactly** the `preferenceKey`. `enabledSources()` tests  
-`preferences[key] === true`, so a missing or misspelled name leaves the source  
-permanently off — silently, with nothing in the logs. If a source should always  
-run, omit `preferenceKey` from the definition instead of declaring a checkbox.
-
-#### Icons
-
-Drop a 512×512 PNG into `assets/` and reference it by bare file name; Raycast  
-resolves it against `assets/`, exactly like the manifest `icon`.
-
-- Badge slots are ~16 pt. **Crop the transparent padding first**: pull the app  
-  icon out of its `.icns` (`iconutil -c iconset`), keep the 1024 frame,  
-  `magick … -trim +repage`, then scale it to fill a 512 canvas. Apple's icons  
-  ship with ~20 % padding and will render smaller than their neighbours.
-- Prefer a vector source rendered with `rsvg-convert` over an upscaled favicon;  
-  a 48 px favicon scaled to 128 is what makes a badge look blurry.
-- No brand asset? Omit `icon` — the badge falls back to a coloured tag with the  
-  label.
-
 ## Limitations
 
 - Remote workspaces have no local directory, so terminal, Finder and _Open With_ are hidden for them; they are reopened in the editor instead.
 - _Remove from &lt;editor&gt;_ edits that editor's own history. The editor only reads it at startup, so its window list shows the change after a restart. Winc rewrites `state.json` on exit, which can undo a removal made while it is running.
 - Projects that exist only in `storage.json` (`profileAssociations`) cannot be removed: the profile map belongs to the editor, and the action reports it instead of editing it.
 - Projects are de-duplicated by path, so two different checkouts of the same repository stay two entries.
-
-## Development
-
-```bash
-npm install
-npm run dev        # ray develop
-npm run build      # ray build -e dist
-npm run lint       # ray lint --relaxed (local development)
-npm run typecheck  # tsc --noEmit
-```
 
 ## Acknowledgements
 
